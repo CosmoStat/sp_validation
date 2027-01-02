@@ -50,7 +50,6 @@ class ValidationConfig:
     threads: int = 4
     npatch: int = 100
     bmodes_cov: str = "auto"
-    psf_cov: str = "auto"
     theta_min: float = 1.0
     theta_max: float = 250.0
     nbins: int = 20

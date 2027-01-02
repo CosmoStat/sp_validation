@@ -62,6 +62,19 @@ COL_MAP: dict[str, tuple[str, ...]] = {
 _FILTER_RE = re.compile(
     r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*(<=|>=|==|!=|<|>)\s*([+-]?\d+(?:\.\d*)?(?:[eE][+-]?\d+)?)\s*$"
 )
+_FILTER_COLS = {
+    "z_fitted": "z_fitted",
+    "g_share": "g_share",
+    "mag_r": "mag_r",
+    "mag": "mag_r",
+    "snr": "snr",
+    "size_ratio": "size_ratio",
+    "t_psf": "t_psf",
+    "n_epoch": "n_epoch",
+    "bin": "bin_id",
+    "ra": "ra",
+    "dec": "dec",
+}
 _ARRAY_FIELDS = (
     "ra",
     "dec",
@@ -85,6 +98,36 @@ _ARRAY_FIELDS = (
     "n_epoch",
     "gaia_star",
     "cell",
+)
+_GAL_KEYS = (
+    "ra",
+    "dec",
+    "e1",
+    "e2",
+    "w",
+    "bin",
+    "tile",
+    "e1_psf",
+    "e2_psf",
+    "t_psf",
+    "fwhm_psf",
+    "size_ratio",
+    "snr",
+    "mag_r",
+    "g_share",
+    "z_fitted",
+    "n_epoch",
+    "gaia_star",
+    "cell",
+)
+_EXTRA_GAL_COLS = (
+    "NGMIX_G1_PSF_ORIG_G",
+    "NGMIX_G2_PSF_ORIG_G",
+    "NGMIX_G1_PSF_ORIG_Z",
+    "NGMIX_G2_PSF_ORIG_Z",
+    "NGMIX_T_NOSHEAR",
+    "R_g11",
+    "R_g22",
 )
 
 
@@ -198,11 +241,9 @@ def resolve_blinding(
 
 
 def _pick(avail: set[str], key: str, explicit: str | None = None) -> str | None:
-    return (
-        explicit
-        if (explicit and explicit in avail)
-        else next((c for c in COL_MAP[key] if c in avail), None)
-    )
+    if explicit and explicit in avail:
+        return explicit
+    return next((c for c in COL_MAP[key] if c in avail), None)
 
 
 def detect_input_format(
@@ -257,14 +298,10 @@ def _normalize_bins(raw: np.ndarray | None, col: str | None) -> np.ndarray | Non
         if np.issubdtype(b.dtype, np.floating)
         else b.astype(np.int8, copy=False)
     )
-    return (
-        np.where(b > 0, b - 1, -1).astype(np.int8)
-        if (
-            col == "TOM_BIN_ID"
-            or (col != "bin" and np.any(b > 0) and not np.any(b == 0))
-        )
-        else b
+    one_based = col == "TOM_BIN_ID" or (
+        col != "bin" and np.any(b > 0) and not np.any(b == 0)
     )
+    return np.where(b > 0, b - 1, -1).astype(np.int8) if one_based else b
 
 
 def _canonical_tile(val: Any) -> str:
@@ -277,21 +314,6 @@ def _canonical_tile(val: Any) -> str:
         if (s.isdigit() and len(s) >= 4)
         else s
     )
-
-
-_FILTER_COLS = {
-    "z_fitted": "z_fitted",
-    "g_share": "g_share",
-    "mag_r": "mag_r",
-    "mag": "mag_r",
-    "snr": "snr",
-    "size_ratio": "size_ratio",
-    "t_psf": "t_psf",
-    "n_epoch": "n_epoch",
-    "bin": "bin_id",
-    "ra": "ra",
-    "dec": "dec",
-}
 
 
 def _apply_filters(
@@ -381,6 +403,32 @@ def _load_nz(path: str | None) -> tuple[np.ndarray, np.ndarray] | None:
     )
 
 
+def _read_table_cols(
+    path: Path, fmt: str, want: set[str], col_map: dict[str, str] | None = None
+) -> dict[str, np.ndarray]:
+    if fmt == "npz":
+        with np.load(path) as z:
+            return {
+                k: z[k] for k in z.files if k != "blind" and (not want or k in want)
+            }
+    if fmt in ("parquet", "parquet_dir"):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        pq_files = sorted(path.glob("*.parquet")) if path.is_dir() else [path]
+        avail = set(pq.read_schema(pq_files[0]).names)
+        cols = sorted(want & avail) if want else sorted(avail)
+        tbl = (
+            pa.concat_tables([pq.read_table(f, columns=cols) for f in pq_files])
+            if len(pq_files) > 1
+            else pq.read_table(pq_files[0], columns=cols)
+        )
+        return {c: tbl.column(c).to_numpy(zero_copy_only=False) for c in cols}
+    with io.Catalogue(path, column_map=col_map or None) as reader:
+        avail = set(reader.whole.dtype.names or ())
+        return reader.read_columns(sorted(want & avail) if want else sorted(avail))
+
+
 def _load_table_or_npz(
     path: Path,
     fmt: str,
@@ -400,114 +448,25 @@ def _load_table_or_npz(
     rec = io.read_record(path) if fmt not in ("parquet", "parquet_dir") else None
     if declared_blind is None and isinstance(rec, dict) and "blind" in rec:
         declared_blind = str(rec["blind"])
-
-    if fmt == "npz":
+    if fmt == "npz" and declared_blind is None:
         with np.load(path) as z:
-            declared_blind = (
-                declared_blind
-                if declared_blind is not None
-                else (str(z["blind"]) if "blind" in z.files else None)
-            )
-            is_blinded = resolve_blinding(
-                declared_blind, allow_unblinded=cfg.unblinded_published or cfg.is_mock
-            )
-            cols = {k: z[k] for k in z.files if k != "blind"}
-    else:
-        is_blinded = resolve_blinding(
-            declared_blind, allow_unblinded=cfg.unblinded_published or cfg.is_mock
-        )
-        if fmt in ("parquet", "parquet_dir"):
-            import pyarrow as pa
-            import pyarrow.parquet as pq
+            if "blind" in z.files:
+                declared_blind = str(z["blind"])
+    is_blinded = resolve_blinding(
+        declared_blind, allow_unblinded=cfg.unblinded_published or cfg.is_mock
+    )
 
-            pq_files = sorted(path.glob("*.parquet")) if path.is_dir() else [path]
-            avail, reader = set(pq.read_schema(pq_files[0]).names), None
-        else:
-            reader = io.Catalogue(path, column_map=cfg.column_map or None)
-            avail = set(reader.whole.dtype.names or ())
-        try:
-            en = set(cfg.enabled_tests())
-            need_d = bool(en & {"catalog_summary", "psf_object", "systematic_splits"})
-            wkeys = ["ra", "dec", "e1", "e2", "w", "bin"] + (
-                ["tile"]
-                if (need_d or "tangential_nulls" in en or cfg.tiles_file)
-                else []
-            )
-            wkeys += (
-                [
-                    "e1_psf",
-                    "e2_psf",
-                    "t_psf",
-                    "fwhm_psf",
-                    "size_ratio",
-                    "snr",
-                    "mag_r",
-                    "g_share",
-                    "z_fitted",
-                    "n_epoch",
-                    "gaia_star",
-                ]
-                if need_d
-                else (
-                    ["mag_r", "g_share", "z_fitted"]
-                    if (cfg.r_limit is not None or cfg.filter_expr)
-                    else []
-                )
-            )
-            if "systematic_splits" in en:
-                wkeys.append("cell")
-            ovm = {
-                "ra": ov.get("ra_col"),
-                "dec": ov.get("dec_col"),
-                "e1": ov.get("e1_col"),
-                "e2": ov.get("e2_col"),
-                "w": ov.get("w_col"),
-                "bin": ov.get("tomo_bin_col"),
-                "e1_psf": ov.get("e1_PSF_col"),
-                "e2_psf": ov.get("e2_PSF_col"),
-            }
-            extras = [
-                c
-                for c in (
-                    "NGMIX_G1_PSF_ORIG_G",
-                    "NGMIX_G2_PSF_ORIG_G",
-                    "NGMIX_G1_PSF_ORIG_Z",
-                    "NGMIX_G2_PSF_ORIG_Z",
-                    "NGMIX_T_NOSHEAR",
-                )
-                if need_d and c in avail
-            ]
-            extras += [
-                c
-                for c in (
-                    r11_col,
-                    r22_col,
-                    "R_g11" if rec is None else None,
-                    "R_g22" if rec is None else None,
-                )
-                if c and c in avail
-            ]
-            want = [
-                c
-                for c in dict.fromkeys(
-                    [*(_pick(avail, k, ovm.get(k)) for k in wkeys), *extras]
-                )
-                if c
-            ]
-            if reader is not None:
-                cols = reader.read_columns(want)
-            else:
-                tbl = (
-                    pa.concat_tables([pq.read_table(f, columns=want) for f in pq_files])
-                    if len(pq_files) > 1
-                    else pq.read_table(pq_files[0], columns=want)
-                )
-                cols = {c: tbl.column(c).to_numpy(zero_copy_only=False) for c in want}
-        finally:
-            if reader is not None:
-                reader.close()
-
+    want = (
+        {c for k in _GAL_KEYS for c in COL_MAP[k]}
+        | set(_EXTRA_GAL_COLS)
+        | {v for v in ov.values() if v}
+    )
+    for extra in (r11_col, r22_col):
+        if extra:
+            want.add(extra)
+    cols = _read_table_cols(path, fmt, want, cfg.column_map)
     av = set(cols)
+
     ra_c, dec_c = _pick(av, "ra", ov.get("ra_col")), _pick(av, "dec", ov.get("dec_col"))
     e1_c, e2_c, w_c = (
         _pick(av, "e1", ov.get("e1_col")),
@@ -519,7 +478,7 @@ def _load_table_or_npz(
 
     ra, dec, e1, e2 = (np.asarray(cols[c], float) for c in (ra_c, dec_c, e1_c, e2_c))
     w = np.asarray(cols[w_c], float) if w_c else np.ones(len(ra))
-    if r11_col and r11_col in cols and r22_col and r22_col in cols:
+    if r11_col in cols and r22_col in cols:
         r1m, r2m = (
             float(np.average(cols[r11_col], weights=w)),
             float(np.average(cols[r22_col], weights=w)),
@@ -530,16 +489,11 @@ def _load_table_or_npz(
             (rec or {"R": [[r1m, 0.0], [0.0, r2m]], "source": "column_mean_R11_R22"}),
         )
     elif r_scalar is not None and abs(float(r_scalar) - 1.0) > 1e-12:
+        rv = float(r_scalar)
         e1, e2, rec = (
-            e1 / float(r_scalar),
-            e2 / float(r_scalar),
-            (
-                rec
-                or {
-                    "R": [[float(r_scalar), 0.0], [0.0, float(r_scalar)]],
-                    "source": "scalar_R",
-                }
-            ),
+            e1 / rv,
+            e2 / rv,
+            (rec or {"R": [[rv, 0.0], [0.0, rv]], "source": "scalar_R"}),
         )
     elif rec is None and "R_g11" in cols and "R_g22" in cols:
         rg1, rg2 = np.asarray(cols["R_g11"], float), np.asarray(cols["R_g22"], float)
@@ -571,10 +525,17 @@ def _load_table_or_npz(
         with np.errstate(divide="ignore", invalid="ignore"):
             size_ratio = np.asarray(cols["NGMIX_T_NOSHEAR"], float) / t_psf
 
-    bin_c, st = (
-        _pick(av, "bin", ov.get("tomo_bin_col")),
-        (path.stat() if path.is_file() else None),
-    )
+    bin_c = _pick(av, "bin", ov.get("tomo_bin_col"))
+    st = path.stat() if path.is_file() else None
+    psf_bz = {
+        k: (np.asarray(cols[c], float) if c in cols else None)
+        for k, c in (
+            ("e1_psf_g", "NGMIX_G1_PSF_ORIG_G"),
+            ("e2_psf_g", "NGMIX_G2_PSF_ORIG_G"),
+            ("e1_psf_z", "NGMIX_G1_PSF_ORIG_Z"),
+            ("e2_psf_z", "NGMIX_G2_PSF_ORIG_Z"),
+        )
+    }
     cat = CatalogData(
         ra=ra,
         dec=dec,
@@ -589,18 +550,6 @@ def _load_table_or_npz(
         tile_id=_opt("tile", None),
         e1_psf=_opt("e1_psf", exp=ov.get("e1_PSF_col")),
         e2_psf=_opt("e2_psf", exp=ov.get("e2_PSF_col")),
-        e1_psf_g=np.asarray(cols["NGMIX_G1_PSF_ORIG_G"], float)
-        if "NGMIX_G1_PSF_ORIG_G" in cols
-        else None,
-        e2_psf_g=np.asarray(cols["NGMIX_G2_PSF_ORIG_G"], float)
-        if "NGMIX_G2_PSF_ORIG_G" in cols
-        else None,
-        e1_psf_z=np.asarray(cols["NGMIX_G1_PSF_ORIG_Z"], float)
-        if "NGMIX_G1_PSF_ORIG_Z" in cols
-        else None,
-        e2_psf_z=np.asarray(cols["NGMIX_G2_PSF_ORIG_Z"], float)
-        if "NGMIX_G2_PSF_ORIG_Z" in cols
-        else None,
         t_psf=t_psf,
         size_ratio=size_ratio,
         snr=_opt("snr"),
@@ -622,6 +571,7 @@ def _load_table_or_npz(
         nz=_load_nz(cfg.nz_path or resolved_nz),
         resolved_stars_path=cfg.stars or resolved_stars,
         resolved_mask_path=cfg.mask or resolved_mask,
+        **psf_bz,
     )
     return _apply_filters(cat, cfg)
 
@@ -725,43 +675,41 @@ def _load_shards_or_cache(path: Path, fmt: str, cfg: ValidationConfig) -> Catalo
         tile_filter=read_tile_list(cfg.tiles_file),
         no_mcal_2pt=cfg.no_mcal_2pt,
     )
+    carry = (
+        "ra",
+        "dec",
+        "e1",
+        "e2",
+        "w",
+        "bin_id",
+        "tile_id",
+        "e1_psf",
+        "e2_psf",
+        "e1_psf_g",
+        "e2_psf_g",
+        "e1_psf_z",
+        "e2_psf_z",
+        "t_psf",
+        "size_ratio",
+        "snr",
+        "mag_r",
+        "g_share",
+        "z_fitted",
+        "n_epoch",
+        "gaia_star",
+        "cell",
+        "calibration_record",
+        "weight_column",
+        "joint_slices",
+        "raw_mcal_pixels",
+        "tile_response_table",
+    )
     cat = CatalogData(
-        ra=agg["ra"],
-        dec=agg["dec"],
-        e1=agg["e1"],
-        e2=agg["e2"],
-        w=agg["w"],
+        **{k: agg[k] for k in carry},
         source_path=str(path),
         source_format=fmt,
         declared_blind=declared_blind,
         is_blinded=is_blinded,
-        **{
-            k: agg[k]
-            for k in (
-                "bin_id",
-                "tile_id",
-                "e1_psf",
-                "e2_psf",
-                "e1_psf_g",
-                "e2_psf_g",
-                "e1_psf_z",
-                "e2_psf_z",
-                "t_psf",
-                "size_ratio",
-                "snr",
-                "mag_r",
-                "g_share",
-                "z_fitted",
-                "n_epoch",
-                "gaia_star",
-                "cell",
-                "calibration_record",
-                "weight_column",
-                "joint_slices",
-                "raw_mcal_pixels",
-                "tile_response_table",
-            )
-        },
         n_raw=len(agg["ra"]),
         columns_loaded=[f"{fmt}:sample.pipeline"],
         load_seconds=time.perf_counter() - t0,
@@ -790,17 +738,6 @@ def load_catalog(cfg: ValidationConfig) -> CatalogData:
     )
 
 
-def _read_table_cols(path: Path, want: set[str]) -> dict[str, np.ndarray]:
-    if path.suffix.lower() == ".npz":
-        with np.load(path) as z:
-            return {k: z[k] for k in z.files if not want or k in want}
-    with io.Catalogue(path) as cat:
-        avail = set(cat.whole.dtype.names or ())
-        return cat.read_columns(
-            [c for c in want if c in avail] if want else sorted(avail)
-        )
-
-
 def load_stars(path: str | Path, region=None) -> StarData:
     p = Path(path)
     want = {
@@ -819,7 +756,7 @@ def load_stars(path: str | Path, region=None) -> StarData:
         )
         for c in COL_MAP[k]
     } | {"HSM_FLAG_PSF", "HSM_FLAG_STAR", "de1", "de2", "w"}
-    cols = _read_table_cols(p, want)
+    cols = _read_table_cols(p, "npz" if p.suffix.lower() == ".npz" else "fits", want)
     av = set(cols)
     c_ra, c_dec, c_p1, c_p2 = (
         _pick(av, "ra"),
@@ -847,10 +784,8 @@ def load_stars(path: str | Path, region=None) -> StarData:
         )
     else:
         raise KeyError(f"Star catalogue {path} missing star ellipticity or de1/de2")
-    tp, ts = (
-        (np.asarray(cols[c_tp], float) if c_tp else np.ones(len(ra))),
-        (np.asarray(cols[c_ts], float) if c_ts else np.ones(len(ra))),
-    )
+    tp = np.asarray(cols[c_tp], float) if c_tp else np.ones(len(ra))
+    ts = np.asarray(cols[c_ts], float) if c_ts else np.ones(len(ra))
     keep = (
         np.isfinite(ra)
         & np.isfinite(dec)
@@ -892,7 +827,12 @@ def load_stars(path: str | Path, region=None) -> StarData:
 
 
 def load_positions(path: str | Path, region=None) -> tuple[np.ndarray, np.ndarray]:
-    cols = _read_table_cols(Path(path), set(COL_MAP["ra"]) | set(COL_MAP["dec"]))
+    p = Path(path)
+    cols = _read_table_cols(
+        p,
+        "npz" if p.suffix.lower() == ".npz" else "fits",
+        set(COL_MAP["ra"]) | set(COL_MAP["dec"]),
+    )
     av = set(cols)
     ra, dec = (
         np.asarray(cols[_pick(av, "ra")], float),

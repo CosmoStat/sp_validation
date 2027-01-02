@@ -16,6 +16,14 @@ from .checks import TestResult
 from .config import ValidationConfig
 
 
+def _dig(obj: Any, *keys: str) -> Any:
+    for k in keys:
+        if not isinstance(obj, dict):
+            return None
+        obj = obj.get(k)
+    return obj
+
+
 def sanitize_json(obj: Any) -> Any:
     if isinstance(obj, dict):
         return {str(k): sanitize_json(v) for k, v in obj.items()}
@@ -46,85 +54,56 @@ def overall_status(results: list[TestResult]) -> str:
 def _headline_metrics(data: dict[str, Any]) -> dict[str, float]:
     out: dict[str, float] = {}
     if "tests" in data:
-        cs = data["tests"].get("catalog_summary", {}).get("metrics") or {}
-        out.update(
-            {
-                k: float(cs[k])
-                for k in (
-                    "n_gal",
-                    "area_deg2",
-                    "n_eff",
-                    "sigma_e",
-                    "mean_e1",
-                    "mean_e2",
-                )
-                if cs.get(k) is not None
-            }
-        )
-        out.update(
-            {
-                k: float(cs["calibration"][k])
-                for k in ("R11", "R22")
-                if (cs.get("calibration") or {}).get(k) is not None
-            }
-        )
-        if cg := (cs.get("calibration") or {}).get("c_g"):
+        cs = _dig(data, "tests", "catalog_summary", "metrics") or {}
+        for k in ("n_gal", "area_deg2", "n_eff", "sigma_e", "mean_e1", "mean_e2"):
+            if cs.get(k) is not None:
+                out[k] = float(cs[k])
+        cal = cs.get("calibration") or {}
+        for k in ("R11", "R22"):
+            if cal.get(k) is not None:
+                out[k] = float(cal[k])
+        if cg := cal.get("c_g"):
             out["c_g1"], out["c_g2"] = float(cg[0]), float(cg[1])
         if (
-            a := (
-                (data["tests"].get("psf_object", {}).get("metrics") or {}).get(
-                    "one_point"
-                )
-                or {}
-            ).get("alpha")
+            a := _dig(data, "tests", "psf_object", "metrics", "one_point", "alpha")
         ) is not None:
             out["alpha_psf_r"] = float(a)
         if (
-            d8 := (
-                (
-                    (data["tests"].get("preferred_axis", {}).get("metrics") or {}).get(
-                        "all"
-                    )
-                    or {}
-                ).get("bands")
-                or {}
+            d8 := _dig(
+                data,
+                "tests",
+                "preferred_axis",
+                "metrics",
+                "all",
+                "bands",
+                "8_20",
+                "D_1e6",
             )
-            .get("8_20", {})
-            .get("D_1e6")
         ) is not None:
             out["chip_axis_D_8_20_1e6"] = float(d8)
     elif "subsets" in data:
         sub = data["subsets"].get("all") or next(iter(data["subsets"].values()))
-        sv = sub.get("survey_stats") or {}
         s3 = (
-            sv.get("three_by_two_all")
-            or (sv.get("three_by_two") or {}).get("all")
+            _dig(sub, "survey_stats", "three_by_two_all")
+            or _dig(sub, "survey_stats", "three_by_two", "all")
             or {}
         )
         if s3.get("count") is not None:
             out["n_gal"] = float(s3["count"])
-        out.update(
-            {
-                k: float(s3[k])
-                for k in ("area_deg2", "n_eff", "sigma_e")
-                if s3.get(k) is not None
-            }
-        )
-        cal3 = (sub.get("calibration") or {}).get("three_by_two", {}).get("all") or {}
+        for k in ("area_deg2", "n_eff", "sigma_e"):
+            if s3.get(k) is not None:
+                out[k] = float(s3[k])
+        cal3 = _dig(sub, "calibration", "three_by_two", "all") or {}
         if rmat := cal3.get("R"):
             out["R11"], out["R22"] = float(rmat[0][0]), float(rmat[1][1])
         if cg := cal3.get("c_g"):
             out["c_g1"], out["c_g2"] = float(cg[0]), float(cg[1])
-        lk = sub.get("leakage") or {}
-        a = ((lk.get("r") or {}).get("3x2pt_all") or {}).get("alpha")
+        a = _dig(sub, "leakage", "r", "3x2pt_all", "alpha")
         if a is None:
-            a = (
-                (sub.get("psf_leakage") or {}).get("three_by_two", {}).get("r") or {}
-            ).get("alpha")
+            a = _dig(sub, "psf_leakage", "three_by_two", "r", "alpha")
         if a is not None:
             out["alpha_psf_r"] = float(a)
-        pa = (sub.get("chip_axes") or {}).get("preferred_axis_3x2pt") or {}
-        if pa.get("edges") and pa.get("pairs"):
+        if pa := _dig(sub, "chip_axes", "preferred_axis_3x2pt"):
             ed = np.asarray(pa["edges"], float)
             w_p, d_p = (
                 np.asarray(pa["pairs"][0]["weight"], float),
@@ -140,16 +119,6 @@ def _headline_metrics(data: dict[str, Any]) -> dict[str, float]:
                 out["chip_axis_D_8_20_1e6"] = float(
                     1e6 * (w_p[sel] @ d_p[sel]) / float(w_p[sel].sum())
                 )
-        elif (
-            d8 := (
-                (sub.get("preferred_axis") or {})
-                .get("3x2pt_all", {})
-                .get("bands", {})
-                .get("8_20")
-                or {}
-            ).get("D_1e6")
-        ) is not None:
-            out["chip_axis_D_8_20_1e6"] = float(d8)
     return out
 
 
@@ -159,19 +128,20 @@ def compare_with_reference(
     p = Path(ref_path)
     ref_raw = json.loads(p.read_text())
     cur, ref = _headline_metrics(record), _headline_metrics(ref_raw)
-    return dict(
-        reference_path=str(p),
-        reference_label=ref_raw.get("label", p.parent.name),
-        metrics={
-            k: dict(
-                current=cur[k],
-                reference=ref[k],
-                delta=cur[k] - ref[k],
-                rel_diff=(cur[k] - ref[k]) / ref[k] if abs(ref[k]) > 1e-15 else None,
-            )
-            for k in sorted(set(cur) & set(ref))
-        },
-    )
+    metrics = {
+        k: {
+            "current": cur[k],
+            "reference": ref[k],
+            "delta": cur[k] - ref[k],
+            "rel_diff": (cur[k] - ref[k]) / ref[k] if abs(ref[k]) > 1e-15 else None,
+        }
+        for k in sorted(set(cur) & set(ref))
+    }
+    return {
+        "reference_path": str(p),
+        "reference_label": ref_raw.get("label", p.parent.name),
+        "metrics": metrics,
+    }
 
 
 def format_summary_text(record: dict[str, Any]) -> str:
@@ -192,61 +162,51 @@ def format_summary_text(record: dict[str, Any]) -> str:
         thin,
         f"{'Test':<20s} {'Status':<8s} {'Time':>7s} {'RSS':>8s}  Summary",
         thin,
-        *(
-            f"{n:<20s} {('[' + t['status'].upper() + ']'):<8s} {t['runtime_s']:6.1f}s {t['peak_rss_mb']:6.0f}MB  {t['summary']}"
-            for n, t in record["tests"].items()
-        ),
-        thin,
     ]
-    cs = record["tests"].get("catalog_summary", {}).get("metrics") or {}
-    if cal := cs.get("calibration"):
-        rt = (
-            f"R11={cal['R11']:.4f} R22={cal['R22']:.4f}"
-            if ("R11" in cal and "R22" in cal)
-            else (
-                f"R_g11={cal['R_g'][0][0]:.4f} R_g22={cal['R_g'][1][1]:.4f}"
-                if "R_g" in cal
-                else ""
-            )
+    for n, t in record["tests"].items():
+        tag = f"[{t['status'].upper()}]"
+        lines.append(
+            f"{n:<20s} {tag:<8s} {t['runtime_s']:6.1f}s {t['peak_rss_mb']:6.0f}MB  {t['summary']}"
         )
-        if rt:
+    lines.append(thin)
+
+    cs = _dig(record, "tests", "catalog_summary", "metrics") or {}
+    if cal := cs.get("calibration"):
+        if "R11" in cal and "R22" in cal:
             lines.append(
-                f"  Calibration: {rt}  cells={cal.get('n_response_cells', 'n/a')}  tiles={cal.get('n_tiles', 'n/a')}"
+                f"  Calibration: R11={cal['R11']:.4f} R22={cal['R22']:.4f}  cells={cal.get('n_response_cells', 'n/a')}  tiles={cal.get('n_tiles', 'n/a')}"
+            )
+        elif "R_g" in cal:
+            lines.append(
+                f"  Calibration: R_g11={cal['R_g'][0][0]:.4f} R_g22={cal['R_g'][1][1]:.4f}"
             )
         if mr := cal.get("moments_released"):
             lines.append(
                 f"  Released (all mag): N={mr['count']:,}  n_eff={mr['n_eff']:.2f}  sigma_e={mr['sigma_e']:.4f}"
             )
     if tomo := cs.get("tomography"):
-        lines.extend(
-            [
-                "  Tomographic bins:",
-                *(
-                    f"    {bn:<6s}: N={bd['n_gal']:10,d}  n_eff={bd['n_eff']:5.2f}  sigma_e={bd['sigma_e']:.4f}  <e1>={1e4 * bd['mean_e1']:+5.2f}+/-{1e4 * (bd['sigma_e1'] or 0):4.2f}  <e2>={1e4 * bd['mean_e2']:+5.2f}+/-{1e4 * (bd['sigma_e2'] or 0):4.2f} [1e-4]"
-                    for bn, bd in tomo.items()
-                ),
-            ]
-        )
+        lines.append("  Tomographic bins:")
+        for bn, bd in tomo.items():
+            lines.append(
+                f"    {bn:<6s}: N={bd['n_gal']:10,d}  n_eff={bd['n_eff']:5.2f}  sigma_e={bd['sigma_e']:.4f}  <e1>={1e4 * bd['mean_e1']:+5.2f}+/-{1e4 * (bd['sigma_e1'] or 0):4.2f}  <e2>={1e4 * bd['mean_e2']:+5.2f}+/-{1e4 * (bd['sigma_e2'] or 0):4.2f} [1e-4]"
+            )
     if wtb := cs.get("within_tile_B"):
         lines.append(
             f"  Within-tile slope B on T_PSF/T ({wtb.get('size_definition', '')}) [1e-4]: B_g1={wtb['B_g1_1e4']:+.2f}+/-{wtb['sigma_B_g1_1e4'] or 0:.2f}  B_g2={wtb['B_g2_1e4']:+.2f}+/-{wtb['sigma_B_g2_1e4'] or 0:.2f}"
         )
-    if bands := (record["tests"].get("psf_object", {}).get("metrics") or {}).get(
-        "bands"
-    ):
-        if parts := [
+    if bands := _dig(record, "tests", "psf_object", "metrics", "bands"):
+        parts = [
             f"{b}: alpha={d['alpha']:+.4f}+/-{d['sigma_alpha'] or 0:.4f}"
             for b, d in bands.items()
             if d.get("alpha") is not None
-        ]:
+        ]
+        if parts:
             lines.append("  Object-wise PSF alpha: " + " | ".join(parts))
-    if peb := (record["tests"].get("bmodes_config", {}).get("metrics") or {}).get(
-        "pure_eb"
-    ):
-        lines.extend(
-            f"  Pure-EB {tag:<8s}: xi+B PTE={blk['xip_B']['pte']:.3f}  xi-B PTE={blk['xim_B']['pte']:.3f}  comb PTE={blk['combined']['pte']:.3f}"
-            for tag, blk in (("full", peb["full_range"]), ("fiducial", peb["fiducial"]))
-        )
+    if peb := _dig(record, "tests", "bmodes_config", "metrics", "pure_eb"):
+        for tag, blk in (("full", peb["full_range"]), ("fiducial", peb["fiducial"])):
+            lines.append(
+                f"  Pure-EB {tag:<8s}: xi+B PTE={blk['xip_B']['pte']:.3f}  xi-B PTE={blk['xim_B']['pte']:.3f}  comb PTE={blk['combined']['pte']:.3f}"
+            )
     if ref := record.get("reference_diff"):
         lines.append(f"  Comparison vs reference ({ref['reference_label']}):")
         for k, d in ref["metrics"].items():
@@ -261,7 +221,8 @@ def format_summary_text(record: dict[str, Any]) -> str:
     if warns := [
         (n, w) for n, t in record["tests"].items() for w in t.get("warnings", [])
     ]:
-        lines.extend(["\nWarnings / Flags:", *(f"  [{n}] {w}" for n, w in warns)])
+        lines.append("\nWarnings / Flags:")
+        lines.extend(f"  [{n}] {w}" for n, w in warns)
     return "\n".join([*lines, sep]) + "\n"
 
 
@@ -271,9 +232,10 @@ def build_null_tests_json(
     """Build a UNIONS ``page/null_tests.json``-compatible payload."""
     from scipy import stats
 
-    rows, src = [], str(cfg.out_dir / "summary.json")
-    cs = record["tests"].get("catalog_summary", {}).get("metrics") or {}
-    nt = (cs.get("outliers") or {}).get("tiles", {}).get("n_tiles")
+    rows: list[dict[str, Any]] = []
+    src = str(cfg.out_dir / "summary.json")
+    cs = _dig(record, "tests", "catalog_summary", "metrics") or {}
+    nt = _dig(cs, "outliers", "tiles", "n_tiles")
     sub = f"{nt:,} tiles" if nt else f"{record['catalog']['n_gal']:,} gal"
 
     def _row(group, label, value, error, limit, unit, *, tiles=None, undecided=False):
@@ -293,7 +255,7 @@ def build_null_tests_json(
         return r
 
     psf_rows: list[dict[str, Any]] = []
-    ps = record["tests"].get("psf_scale", {}).get("metrics") or {}
+    ps = _dig(record, "tests", "psf_scale", "metrics") or {}
     sr = ps.get("star_residuals") or {}
     if sr.get("mean_dT_over_T_pct") is not None:
         psf_rows.append(
@@ -334,12 +296,7 @@ def build_null_tests_json(
         ("z", "leakage from Subaru z"),
     ):
         if (
-            bd := (
-                (record["tests"].get("psf_object", {}).get("metrics") or {}).get(
-                    "bands"
-                )
-                or {}
-            ).get(b)
+            bd := _dig(record, "tests", "psf_object", "metrics", "bands", b)
         ) and bd.get("alpha") is not None:
             err = bd.get("sigma_alpha") or 0.0
             psf_rows.append(
@@ -352,7 +309,7 @@ def build_null_tests_json(
         rows.extend(psf_rows)
 
     if cs.get("mean_e1") is not None:
-        cg = (cs.get("calibration") or {}).get("c_g")
+        cg = _dig(cs, "calibration", "c_g")
         use_cg = (
             bool(cg)
             and abs(float(cs["mean_e1"])) < 1e-8
@@ -381,14 +338,7 @@ def build_null_tests_json(
                 "1e-4",
             )
         )
-    if (
-        b8 := (
-            (record["tests"].get("preferred_axis", {}).get("metrics") or {}).get("all")
-            or {}
-        )
-        .get("bands", {})
-        .get("8_20")
-    ):
+    if b8 := _dig(record, "tests", "preferred_axis", "metrics", "all", "bands", "8_20"):
         rows.append(
             _row(
                 "Shear",
@@ -401,9 +351,7 @@ def build_null_tests_json(
         )
 
     b_rows: list[dict[str, Any]] = []
-    if cos := (record["tests"].get("bmodes_config", {}).get("metrics") or {}).get(
-        "cosebis"
-    ):
+    if cos := _dig(record, "tests", "bmodes_config", "metrics", "cosebis"):
         fk = "1_250" if "1_250" in cos else next(iter(cos))
         if (c6 := cos[fk]["modes"].get(f"n{cfg.nmodes}")) and c6.get(
             "chi2"
@@ -420,9 +368,7 @@ def build_null_tests_json(
                 )
             )
     if (
-        bf := (record["tests"].get("bmodes_harmonic", {}).get("metrics") or {}).get(
-            "bb_full"
-        )
+        bf := _dig(record, "tests", "bmodes_harmonic", "metrics", "bb_full")
     ) and bf.get("chi2") is not None:
         b_rows.append(
             _row(
@@ -437,68 +383,62 @@ def build_null_tests_json(
     if b_rows:
         b_rows[0]["tiles"] = sub
         rows.extend(b_rows)
-    return dict(
-        what=f"Null tests of {record['label']} produced by spv-check (sp_validation {record['spv_sha']}).",
-        rows=rows,
-    )
+    return {
+        "what": f"Null tests of {record['label']} produced by spv-check (sp_validation {record['spv_sha']}).",
+        "rows": rows,
+    }
 
 
 def build_bmodes_compare_json(record: dict[str, Any]) -> dict[str, Any] | None:
-    bc, bh = (
-        record["tests"].get(k, {}).get("metrics") or {}
-        for k in ("bmodes_config", "bmodes_harmonic")
-    )
+    bc = _dig(record, "tests", "bmodes_config", "metrics") or {}
+    bh = _dig(record, "tests", "bmodes_harmonic", "metrics") or {}
     if not bc and not bh:
         return None
     entry: dict[str, Any] = {"skies": bh.get("cov_skies")}
     if bh:
-        entry.update(
-            ell=bh["ell"],
-            ell_edges=bh["ell_edges"],
-            bb=dict(
-                value=bh["cl_bb"],
-                skies_mean=bh["rotation_mean_bb"],
-                error=bh["sigma_bb"],
-                cov=bh["cov_bb"],
-                skies=bh.get("cov_skies"),
-            ),
-            eb=dict(
-                value=bh["cl_eb"],
-                skies_mean=bh["rotation_mean_eb"],
-                error=bh["sigma_eb"],
-                cov=bh["cov_eb"],
-                skies=bh.get("cov_skies"),
-            ),
-        )
+        entry["ell"], entry["ell_edges"] = bh["ell"], bh["ell_edges"]
+        entry["bb"] = {
+            "value": bh["cl_bb"],
+            "skies_mean": bh["rotation_mean_bb"],
+            "error": bh["sigma_bb"],
+            "cov": bh["cov_bb"],
+            "skies": bh.get("cov_skies"),
+        }
+        entry["eb"] = {
+            "value": bh["cl_eb"],
+            "skies_mean": bh["rotation_mean_eb"],
+            "error": bh["sigma_eb"],
+            "cov": bh["cov_eb"],
+            "skies": bh.get("cov_skies"),
+        }
     if peb := bc.get("pure_eb"):
         npatch = bc.get("npatch")
-        entry.update(
-            theta=peb["theta"],
-            xip_B=dict(
-                value=peb["xip_B"],
-                skies_mean=[0.0] * len(peb["xip_B"]),
-                error=peb["sigma_xip_B"],
-                cov=peb["cov_xip_B"],
-                skies=npatch,
-            ),
-            xim_B=dict(
-                value=peb["xim_B"],
-                skies_mean=[0.0] * len(peb["xim_B"]),
-                error=peb["sigma_xim_B"],
-                cov=peb["cov_xim_B"],
-                skies=npatch,
-            ),
-        )
+        entry["theta"] = peb["theta"]
+        entry["xip_B"] = {
+            "value": peb["xip_B"],
+            "skies_mean": [0.0] * len(peb["xip_B"]),
+            "error": peb["sigma_xip_B"],
+            "cov": peb["cov_xip_B"],
+            "skies": npatch,
+        }
+        entry["xim_B"] = {
+            "value": peb["xim_B"],
+            "skies_mean": [0.0] * len(peb["xim_B"]),
+            "error": peb["sigma_xim_B"],
+            "cov": peb["cov_xim_B"],
+            "skies": npatch,
+        }
+        cos_src = bc.get("cosebis") or {}
         if cos := {
-            k: dict(
-                value=bc["cosebis"][k]["Bn"],
-                skies_mean=[0.0] * len(bc["cosebis"][k]["Bn"]),
-                error=bc["cosebis"][k]["sigma_Bn"],
-                cov=bc["cosebis"][k]["cov_Bn"],
-                skies=npatch,
-            )
+            k: {
+                "value": cos_src[k]["Bn"],
+                "skies_mean": [0.0] * len(cos_src[k]["Bn"]),
+                "error": cos_src[k]["sigma_Bn"],
+                "cov": cos_src[k]["cov_Bn"],
+                "skies": npatch,
+            }
             for k in ("1_250", "1_12", "12_83", "83_250")
-            if k in (bc.get("cosebis") or {})
+            if k in cos_src
         }:
             entry["cosebis"] = cos
     return entry
@@ -525,7 +465,7 @@ def make_overview_figure(record: dict[str, Any], out_path: Path) -> Path:
 
     ax = axes[0, 0]
     ax.axis("off")
-    cs = record["tests"].get("catalog_summary", {}).get("metrics") or {}
+    cs = _dig(record, "tests", "catalog_summary", "metrics") or {}
     hdr = [
         f"Label: {record['label']}",
         f"Overall: {record['overall_status'].upper()} | {'BLINDED' if bl['is_blinded'] else 'UNBLINDED'}",
@@ -576,8 +516,8 @@ def make_overview_figure(record: dict[str, Any], out_path: Path) -> Path:
 
     ax, ps, po = (
         axes[0, 1],
-        record["tests"].get("psf_scale", {}).get("metrics") or {},
-        record["tests"].get("psf_object", {}).get("metrics") or {},
+        _dig(record, "tests", "psf_scale", "metrics") or {},
+        _dig(record, "tests", "psf_object", "metrics") or {},
     )
     if ps.get("theta"):
         ax.axhline(0, color="0.5", lw=0.8)
@@ -617,13 +557,10 @@ def make_overview_figure(record: dict[str, Any], out_path: Path) -> Path:
     else:
         _empty(ax, "PSF Systematics", "PSF checks skipped")
 
-    for ax, data, keys, labels, xlab, ylab, title in (
+    b_panels = (
         (
             axes[0, 2],
-            (record["tests"].get("bmodes_config", {}).get("metrics") or {}).get(
-                "pure_eb"
-            )
-            or {},
+            _dig(record, "tests", "bmodes_config", "metrics", "pure_eb") or {},
             ("theta", "xip_B", "sigma_xip_B", "xim_B", "sigma_xim_B"),
             (r"$\xi_+^B/\sigma$", r"$\xi_-^B/\sigma$"),
             r"$\theta$ [arcmin]",
@@ -632,14 +569,15 @@ def make_overview_figure(record: dict[str, Any], out_path: Path) -> Path:
         ),
         (
             axes[1, 0],
-            record["tests"].get("bmodes_harmonic", {}).get("metrics") or {},
+            _dig(record, "tests", "bmodes_harmonic", "metrics") or {},
             ("ell", "cl_bb", "sigma_bb", "cl_eb", "sigma_eb"),
             (r"$C_\ell^{BB}/\sigma$", r"$C_\ell^{EB}/\sigma$"),
             r"$\ell$",
             r"$C_\ell / \sigma$",
             "Harmonic B-Modes",
         ),
-    ):
+    )
+    for ax, data, keys, labels, xlab, ylab, title in b_panels:
         if data.get(keys[0]):
             x, y1, s1, y2, s2 = (np.asarray(data[k], float) for k in keys)
             ax.axhline(0, color="0.5", lw=0.8)
@@ -658,9 +596,7 @@ def make_overview_figure(record: dict[str, Any], out_path: Path) -> Path:
             _empty(ax, title, f"{title} skipped")
 
     ax = axes[1, 1]
-    if (pa := record["tests"].get("preferred_axis", {}).get("metrics") or {}).get(
-        "edges"
-    ):
+    if (pa := _dig(record, "tests", "preferred_axis", "metrics") or {}).get("edges"):
         ed, ap = np.asarray(pa["edges"], float), pa["all"]
         th = np.sqrt(ed[:-1] * ed[1:])
         ax.axhline(0, color="0.5", lw=0.8)
@@ -693,8 +629,8 @@ def make_overview_figure(record: dict[str, Any], out_path: Path) -> Path:
 
     ax = axes[1, 2]
     tn, sp = (
-        record["tests"].get("tangential_nulls", {}).get("metrics") or {},
-        record["tests"].get("systematic_splits", {}).get("metrics") or {},
+        _dig(record, "tests", "tangential_nulls", "metrics") or {},
+        _dig(record, "tests", "systematic_splits", "metrics") or {},
     )
     if tn.get("centers"):
         ax.axhline(0, color="0.5", lw=0.8)

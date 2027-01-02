@@ -42,7 +42,6 @@ SPV_ROOT = Path(response.__file__).resolve().parents[2]
 DEFAULT_SELECTION_REL = "config/calibration/mask_per_image_detection.yaml"
 DEFAULT_Z_EDGES = (0.10, 0.460, 0.590, 0.834, 1.20)
 FWHM_SCALE = 2.0 * math.sqrt(math.log(2.0))
-
 _UNIT_EDGES = (np.array([0.0, 1.0]), np.array([0.0, 1.0]))
 _UNIT_TABLE = response.unit_table(_UNIT_EDGES)
 
@@ -57,7 +56,7 @@ def resolve_data_file(path_or_rel: str | Path) -> Path:
     if res.is_file():
         return Path(str(res))
     raise FileNotFoundError(
-        f"Cannot locate {path_or_rel!r} directly, under {SPV_ROOT}, or in package data"
+        f"Cannot locate {path_or_rel!r} in checkout or package data"
     )
 
 
@@ -73,15 +72,16 @@ def load_selection_config(
     return sel
 
 
-def _hash_file(h: "hashlib._Hash", path: Path) -> None:
+def _hash_file(h: hashlib._Hash, path: Path) -> None:
     if path.is_file():
         st = path.stat()
         h.update(path.name.encode())
-        h.update(
+        blob = (
             path.read_bytes()
             if st.st_size <= 25 * 1024 * 1024
             else f"{st.st_size}:{st.st_mtime:.3f}".encode()
         )
+        h.update(blob)
 
 
 def selection_fingerprint(
@@ -99,11 +99,8 @@ def selection_fingerprint(
     refs = [mc[k] for k in ("score_weight_table", "weight_table") if mc.get(k)]
     if mc.get("gal_star_prob_max") is not None or mc.get("star_prob_max") is not None:
         refs.append("config/calibration/star_trees.npz")
-    refs.extend(
-        str(v)
-        for sec in ("circles", "ccds")
-        for _, v in sorted((sel.get(sec) or {}).items())
-    )
+    for sec in ("circles", "ccds"):
+        refs.extend(str(v) for _, v in sorted((sel.get(sec) or {}).items()))
     for ref in refs:
         try:
             _hash_file(h, resolve_data_file(ref))
@@ -130,11 +127,8 @@ def rounded_size_snr(
     e2_sq = 4.0 * g2_sq / (1.0 + g2_sq) ** 2
     size_r = size * (1.0 - g2_sq) / (1.0 + g2_sq)
     with np.errstate(invalid="ignore", divide="ignore"):
-        snr_r = (
-            snr
-            * (((size + 1.0) ** 2 - (size * size) * e2_sq) / (size_r + 1.0) ** 2)
-            ** 0.25
-        )
+        ratio = ((size + 1.0) ** 2 - (size * size) * e2_sq) / (size_r + 1.0) ** 2
+        snr_r = snr * np.power(ratio, 0.25)
     return size_r, snr_r
 
 
@@ -148,43 +142,29 @@ def contract_fixed_weight_sums(
     labels: np.ndarray | None = None,
     outer_slice: slice | int | None = None,
 ) -> response.Sums:
-    """Build a 1-weight-cell :class:`sp_validation.response.Sums` for fixed weights.
-
-    Supports ``(5, n_groups)`` or two-group-axis ``(5, n_outer, n_inner)`` inputs;
-    when 3D, slices ``outer_slice`` and sums over the outer group axis.
-    """
-    cnt, wgt, nse, owe = (
-        np.asarray(count, np.int64),
-        np.asarray(weight, float),
-        np.asarray(ns_e, float),
-        np.asarray(own_e, float),
-    )
+    """Build a 1-weight-cell ``response.Sums`` for fixed weights (2D or 3D groups)."""
+    cnt, wgt = np.asarray(count, np.int64), np.asarray(weight, float)
+    nse, owe = np.asarray(ns_e, float), np.asarray(own_e, float)
     if cnt.ndim == 3:
         sl = slice(None) if outer_slice is None else outer_slice
         if isinstance(sl, int):
             cnt, wgt, nse, owe = cnt[:, sl], wgt[:, sl], nse[:, :, sl], owe[:, :, sl]
         else:
-            cnt, wgt, nse, owe = (
-                cnt[:, sl].sum(1),
-                wgt[:, sl].sum(1),
-                nse[:, :, sl].sum(2),
-                owe[:, :, sl].sum(2),
-            )
+            cnt, wgt = cnt[:, sl].sum(1), wgt[:, sl].sum(1)
+            nse, owe = nse[:, :, sl].sum(2), owe[:, :, sl].sum(2)
     n_grp = int(cnt.shape[-1])
+    arrays = {
+        "count": cnt[..., None],
+        "weight": wgt[..., None],
+        "ns_e": nse[..., None],
+        "own_e": owe[..., None],
+        "rg": np.full((2, 2, n_grp, 1), np.nan),
+        "train_count": np.zeros((n_grp, 1), np.int64),
+        "train": np.zeros((2, n_grp, 1)),
+    }
+    lbl = np.arange(n_grp) if labels is None else np.asarray(labels)
     return response.Sums(
-        arrays=dict(
-            count=cnt[..., None],
-            weight=wgt[..., None],
-            ns_e=nse[..., None],
-            own_e=owe[..., None],
-            rg=np.full((2, 2, n_grp, 1), np.nan),
-            train_count=np.zeros((n_grp, 1), np.int64),
-            train=np.zeros((2, n_grp, 1)),
-        ),
-        edges=_UNIT_EDGES,
-        labels=np.arange(n_grp) if labels is None else np.asarray(labels),
-        step=float(step),
-        sigma_e=None,
+        arrays=arrays, edges=_UNIT_EDGES, labels=lbl, step=float(step), sigma_e=None
     )
 
 
@@ -200,10 +180,8 @@ def cell_calibration_lookup(
         )
     cells = rec.get("cells")
     if isinstance(cells, Mapping) and "R" in cells:
-        r_all, c_def = (
-            np.asarray(cells["R"], float),
-            np.asarray(cells.get("c_g", [0.0, 0.0]), float),
-        )
+        r_all = np.asarray(cells["R"], float)
+        c_def = np.asarray(cells.get("c_g", [0.0, 0.0]), float)
         if (c_by := cells.get("c_g_by_band")) and (
             ge := cells.get("g_share_edges")
         ) is not None:
@@ -249,14 +227,12 @@ def iter_metacal_branches(
         )
     psf_e = tuple(float(x) for x in sel["metacal"]["psf_size_edges"])
     g_e = tuple(float(x) for x in sel["metacal"].get("g_share_edges", ()))
-    r_idx, psf_cols = (
-        nz_inputs.BANDS.index("r"),
-        ("NGMIX_G1_PSF_ORIG_NOSHEAR", "NGMIX_G2_PSF_ORIG_NOSHEAR"),
-    )
+    r_idx = nz_inputs.BANDS.index("r")
+    psf_cols = ("NGMIX_G1_PSF_ORIG_NOSHEAR", "NGMIX_G2_PSF_ORIG_NOSHEAR")
 
     if isinstance(source, (str, Path)):
-        h5_path = str(source)
-        with h5py.File(h5_path, "r", driver="core", backing_store=False) as f:
+        h5_path = Path(source)
+        with h5py.File(str(h5_path), "r", driver="core", backing_store=False) as f:
             avail = set(f.keys())
             in_h5 = nz_inputs.of_each_image(avail)
             want = set(
@@ -267,13 +243,11 @@ def iter_metacal_branches(
             want.update(c for c in (*psf_cols, *extra_columns) if c in avail)
             data = {c: f[c][()] for c in sorted(want) if c in avail}
         if not in_h5:
-            beside = (
-                Path(h5_path)
-                .with_name(Path(h5_path).name.replace("final_cat", "aperture_phot"))
-                .with_suffix(".parquet")
-            )
+            beside = h5_path.with_name(
+                h5_path.name.replace("final_cat", "aperture_phot")
+            ).with_suffix(".parquet")
             if beside.is_file():
-                nz_inputs.ensure_photometry_of_each_image(data, h5_path)
+                nz_inputs.ensure_photometry_of_each_image(data, str(h5_path))
     else:
         data, avail = dict(source), set(source.keys())
 
@@ -335,31 +309,33 @@ def iter_metacal_branches(
         cell = response.response_cell(
             c["psf_area"], psf_e, c["g_share"], g_e or None, c["z_fitted"]
         ).astype(np.int64)
-        out: dict[str, Any] = dict(
-            branch=b_name,
-            branch_index=ib,
-            index=idx,
-            n_presel=len(pick),
-            ra=ra[idx],
-            dec=dec[idx],
-            g1=c["g1"][idx],
-            g2=c["g2"][idx],
-            g1_ns=g1_ns[idx],
-            g2_ns=g2_ns[idx],
-            w=w_all[idx],
-            cell=cell[idx],
-            zbin=zbin[idx],
-            slot=slot[idx],
-            r_mag=r_mag[idx],
-            snr=c["snr"][idx],
-            size=c["size"][idx],
-            psf_area=c["psf_area"][idx],
-            e1_psf=dp[psf_cols[0]][idx] if psf_cols[0] in dp else None,
-            e2_psf=dp[psf_cols[1]][idx] if psf_cols[1] in dp else None,
-            g_share=c["g_share"][idx],
-            z_fitted=c["z_fitted"][idx],
-            **{col: dp[col][idx] for col in extra_columns if col in dp},
-        )
+        out = {
+            "branch": b_name,
+            "branch_index": ib,
+            "index": idx,
+            "n_presel": len(pick),
+            "ra": ra[idx],
+            "dec": dec[idx],
+            "g1": c["g1"][idx],
+            "g2": c["g2"][idx],
+            "g1_ns": g1_ns[idx],
+            "g2_ns": g2_ns[idx],
+            "w": w_all[idx],
+            "cell": cell[idx],
+            "zbin": zbin[idx],
+            "slot": slot[idx],
+            "r_mag": r_mag[idx],
+            "snr": c["snr"][idx],
+            "size": c["size"][idx],
+            "psf_area": c["psf_area"][idx],
+            "g_share": c["g_share"][idx],
+            "z_fitted": c["z_fitted"][idx],
+            "e1_psf": dp[psf_cols[0]][idx] if psf_cols[0] in dp else None,
+            "e2_psf": dp[psf_cols[1]][idx] if psf_cols[1] in dp else None,
+        }
+        for col in extra_columns:
+            if col in dp:
+                out[col] = dp[col][idx]
         yield out
 
 
@@ -382,10 +358,8 @@ def accumulate_slice_branch(
         arr[:, 2] += np.bincount(im, wm * g1[mask], minlength=nb)
         arr[:, 3] += np.bincount(im, wm * g2[mask], minlength=nb)
     else:
-        col, gm = (
-            4 + 2 * (branch_index - 1),
-            (g1[mask] if branch_index in (1, 2) else g2[mask]),
-        )
+        col = 4 + 2 * (branch_index - 1)
+        gm = g1[mask] if branch_index in (1, 2) else g2[mask]
         arr[:, col] += np.bincount(im, wm, minlength=nb)
         arr[:, col + 1] += np.bincount(im, wm * gm, minlength=nb)
 
@@ -421,6 +395,7 @@ def measure_joint_slices(
             )
 
     full = _eval(tot)
+    err = np.full_like(full, np.nan)
     if k >= 2:
         loo = _eval(tot[None] - acc)
         fin = np.isfinite(loo)
@@ -431,30 +406,34 @@ def measure_joint_slices(
             out=np.full_like(full, np.nan),
             where=cnt_f > 0,
         )
-        err = np.sqrt(
+        raw_err = np.sqrt(
             (k - 1.0) / k * np.sum(np.where(fin, (loo - mean_f) ** 2, 0.0), 0)
         )
-        err = np.where(cnt_f >= 2, err, np.nan)
-    else:
-        err = np.full_like(full, np.nan)
-    return [
-        dict(label=lab, count=int(round(tot[i, 0])), valid=False)
-        if int(round(tot[i, 0])) < min_count or not np.all(np.isfinite(full[i]))
-        else dict(
-            label=lab,
-            count=int(round(tot[i, 0])),
-            valid=True,
-            R1=float(full[i, 0]),
-            sigma_R1=float(err[i, 0]),
-            R2=float(full[i, 1]),
-            sigma_R2=float(err[i, 1]),
-            c1_1e3=float(full[i, 2]),
-            sigma_c1_1e3=float(err[i, 2]),
-            c2_1e3=float(full[i, 3]),
-            sigma_c2_1e3=float(err[i, 3]),
-        )
-        for i, lab in enumerate(labels)
-    ]
+        err = np.where(cnt_f >= 2, raw_err, np.nan)
+
+    rows = []
+    for i, lab in enumerate(labels):
+        cnt = int(round(tot[i, 0]))
+        if cnt < min_count or not np.all(np.isfinite(full[i])):
+            rows.append({"label": lab, "count": cnt, "valid": False})
+        else:
+            f, e = full[i], err[i]
+            rows.append(
+                {
+                    "label": lab,
+                    "count": cnt,
+                    "valid": True,
+                    "R1": float(f[0]),
+                    "sigma_R1": float(e[0]),
+                    "R2": float(f[1]),
+                    "sigma_R2": float(e[1]),
+                    "c1_1e3": float(f[2]),
+                    "sigma_c1_1e3": float(e[2]),
+                    "c2_1e3": float(f[3]),
+                    "sigma_c2_1e3": float(e[3]),
+                }
+            )
+    return rows
 
 
 def measure_slices(
@@ -473,14 +452,10 @@ def measure_slices(
     for i, (lo, hi, lab) in enumerate(zip(edges[:-1], edges[1:], labels)):
         m = ok & (values >= lo) & (values < hi if i < len(labels) - 1 else values <= hi)
         if (cnt := int(np.count_nonzero(m))) < min_count:
-            rows.append(dict(label=lab, count=cnt, valid=False))
+            rows.append({"label": lab, "count": cnt, "valid": False})
             continue
-        wm, bm, sw, out = (
-            w[m],
-            blocks[m],
-            float(np.sum(w[m])),
-            dict(label=lab, count=cnt, valid=True),
-        )
+        wm, bm, sw = w[m], blocks[m], float(np.sum(w[m]))
+        out: dict[str, Any] = {"label": lab, "count": cnt, "valid": True}
         for tag, comp in (("1", e1[m]), ("2", e2[m])):
             err = float("nan")
             if k >= 2:
@@ -497,10 +472,8 @@ def measure_slices(
                         / len(est)
                         * float(np.sum((est - est.mean()) ** 2))
                     )
-            out[f"c{tag}_1e3"], out[f"sigma_c{tag}_1e3"] = (
-                1e3 * float(np.sum(wm * comp) / sw),
-                1e3 * err,
-            )
+            out[f"c{tag}_1e3"] = 1e3 * float(np.sum(wm * comp) / sw)
+            out[f"sigma_c{tag}_1e3"] = 1e3 * err
         rows.append(out)
     return rows
 
@@ -556,12 +529,9 @@ def _mcal_grid_squares_fallback(ra, dec, mcal, pixel, side, g_edges) -> np.ndarr
             f0a = sp_fft.rfft2(
                 np.bincount(cell, mc[:, 0, col], minlength=n * n).reshape(n, n)
             )
+            spec = np.conj(f0i) * f1a + np.conj(f1i) * f0a
             row[col] = np.bincount(
-                ring,
-                sp_fft.irfft2(np.conj(f0i) * f1a + np.conj(f1i) * f0a, (n, n)).ravel()[
-                    at
-                ],
-                minlength=nb,
+                ring, sp_fft.irfft2(spec, (n, n)).ravel()[at], minlength=nb
             )
         sq_vals.append(row)
     return np.array(sq_vals, float) if sq_vals else np.zeros((1, 3, nb), float)
@@ -575,8 +545,7 @@ def measure_mcal_fft(
     *,
     parts: int = 60,
 ) -> dict[str, Any]:
-    """Float64 tangent-plane 2D-FFT ``m_cal(theta)`` with split-half shot-noise
-    cancellation and sky-part jackknife errors (blind-safe)."""
+    """Float64 tangent-plane 2D-FFT ``m_cal(theta)`` with split-half shot-noise cancellation."""
     ra, dec = hp.pix2ang(nside, upix, nest=True, lonlat=True)
     order = np.argsort(dec, kind="stable")
     ra, dec, mcal = ra[order], dec[order], np.asarray(mcal, float)[order]
@@ -585,18 +554,9 @@ def measure_mcal_fft(
     grids = ((0.25, 1.5, edges[: mid + 1]), (1.0, 4.0, edges[mid:]))
 
     if (sky_fn := getattr(preferred_axis, "sky_ring_sums", None)) is not None:
-        fields = [
-            mcal[:, 0, 0],
-            mcal[:, 1, 0],
-            mcal[:, 0, 1],
-            mcal[:, 1, 1],
-            mcal[:, 0, 2],
-            mcal[:, 1, 2],
-        ]
-        pairs = (
-            ((0, 1, 1.0), (1, 0, 1.0)),
-            ((2, 3, 1.0), (3, 2, 1.0)),
-            ((4, 5, 1.0), (5, 4, 1.0)),
+        fields = [mcal[:, h, c] for c in range(3) for h in range(2)]
+        pairs = tuple(
+            ((2 * c, 2 * c + 1, 1.0), (2 * c + 1, 2 * c, 1.0)) for c in range(3)
         )
         per_grid = sky_fn(
             ra, dec, fields, pairs, grids, dtype=np.float64, per_square=True
@@ -620,6 +580,7 @@ def measure_mcal_fft(
             ) / 2e-3
 
     m32, m1 = _to_m(tot)
+    s32, s1 = np.full_like(m32, np.nan), np.full_like(m1, np.nan)
     if eff_p >= 2 and all(len(s) >= eff_p for s in per_grid):
         left = np.concatenate(
             [
@@ -631,24 +592,22 @@ def measure_mcal_fft(
                 )
                 for s in per_grid
             ],
-            -1,
+            axis=-1,
         )
         lm32, lm1 = _to_m(left)
         s32 = np.sqrt(
             (eff_p - 1.0) / eff_p * np.sum((lm32 - np.nanmean(lm32, 0)) ** 2, 0)
         )
         s1 = np.sqrt((eff_p - 1.0) / eff_p * np.sum((lm1 - np.nanmean(lm1, 0)) ** 2, 0))
-    else:
-        s32, s1 = np.full_like(m32, np.nan), np.full_like(m1, np.nan)
 
-    return dict(
-        theta_arcmin=np.sqrt(edges[:-1] * edges[1:]).tolist(),
-        m_32cell_1e3=m32.tolist(),
-        sigma_m_32cell_1e3=s32.tolist(),
-        m_1cell_1e3=m1.tolist(),
-        sigma_m_1cell_1e3=s1.tolist(),
-        max_abs_m32_1e3=float(np.nanmax(np.abs(m32)))
+    return {
+        "theta_arcmin": np.sqrt(edges[:-1] * edges[1:]).tolist(),
+        "m_32cell_1e3": m32.tolist(),
+        "sigma_m_32cell_1e3": s32.tolist(),
+        "m_1cell_1e3": m1.tolist(),
+        "sigma_m_1cell_1e3": s1.tolist(),
+        "max_abs_m32_1e3": float(np.nanmax(np.abs(m32)))
         if np.any(np.isfinite(m32))
         else float("nan"),
-        parts=eff_p if eff_p >= 2 else 0,
-    )
+        "parts": eff_p if eff_p >= 2 else 0,
+    }

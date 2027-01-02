@@ -89,15 +89,15 @@ class TestResult:
     warnings: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return dict(
-            name=self.name,
-            status=self.status,
-            summary=self.summary,
-            runtime_s=round(float(self.runtime_s), 3),
-            peak_rss_mb=round(float(self.peak_rss_mb), 1),
-            warnings=list(self.warnings),
-            metrics=self.metrics,
-        )
+        return {
+            "name": self.name,
+            "status": self.status,
+            "summary": self.summary,
+            "runtime_s": round(float(self.runtime_s), 3),
+            "peak_rss_mb": round(float(self.peak_rss_mb), 1),
+            "warnings": list(self.warnings),
+            "metrics": self.metrics,
+        }
 
 
 @dataclass
@@ -124,20 +124,13 @@ def get_area_deg2(
 ) -> float:
     if shared.area_deg2 is None:
         mp = cfg.mask or cat.resolved_mask_path
-        shared.area_deg2 = (
-            float(mask_area_deg2(mp))
-            if (
-                mp
-                and cfg.region is None
-                and cfg.tiles_file is None
-                and not cfg.filter_expr
-            )
-            else (
-                float(cat.area_deg2)
-                if cat.area_deg2 is not None
-                else float(occupied_area_deg2(cat.ra, cat.dec, nside=4096))
-            )
-        )
+        full = cfg.region is None and cfg.tiles_file is None and not cfg.filter_expr
+        if mp and full:
+            shared.area_deg2 = float(mask_area_deg2(mp))
+        elif cat.area_deg2 is not None:
+            shared.area_deg2 = float(cat.area_deg2)
+        else:
+            shared.area_deg2 = float(occupied_area_deg2(cat.ra, cat.dec, nside=4096))
     return shared.area_deg2
 
 
@@ -157,12 +150,11 @@ def get_sky_blocks(cat: CatalogData, shared: SharedState) -> tuple[np.ndarray, s
             hp.ang2pix(nside, cat.ra, cat.dec, lonlat=True), return_inverse=True
         )
         if len(u) >= 8:
-            shared.sky_blocks, shared.sky_block_kind = (
-                inv.astype(np.int64),
-                f"healpix_nside{nside}({len(u)})",
-            )
+            shared.sky_blocks = inv.astype(np.int64)
+            shared.sky_block_kind = f"healpix_nside{nside}({len(u)})"
             return shared.sky_blocks, shared.sky_block_kind
-    k, blk = min(8, max(2, cat.n_gal // 20)), np.empty(cat.n_gal, np.int64)
+    k = min(8, max(2, cat.n_gal // 20))
+    blk = np.empty(cat.n_gal, np.int64)
     blk[np.argsort(cat.ra, kind="stable")] = (np.arange(cat.n_gal) * k) // max(
         cat.n_gal, 1
     )
@@ -180,10 +172,10 @@ def get_patch_centers(cat: CatalogData, cfg: ValidationConfig, shared: SharedSta
         pos = treecorr.Catalog(
             ra=cat.ra, dec=cat.dec, w=cat.w, ra_units="deg", dec_units="deg"
         )
-        shared.patch_centers, shared.patch_npatch = (
-            statistics.jackknife_patch_centers(pos, npatch, seed=20261213),
-            npatch,
+        shared.patch_centers = statistics.jackknife_patch_centers(
+            pos, npatch, seed=20261213
         )
+        shared.patch_npatch = npatch
     return shared.patch_centers, npatch
 
 
@@ -192,17 +184,18 @@ def get_gal_tc(
 ):
     import treecorr
 
-    if (cached := (shared.gal_tc_patched if patched else shared.gal_tc)) is not None:
+    cached = shared.gal_tc_patched if patched else shared.gal_tc
+    if cached is not None:
         return cached
-    kw: dict[str, Any] = dict(
-        ra=cat.ra,
-        dec=cat.dec,
-        w=cat.w,
-        ra_units="deg",
-        dec_units="deg",
-        g1=cat.e1 - np.average(cat.e1, weights=cat.w),
-        g2=cat.e2 - np.average(cat.e2, weights=cat.w),
-    )
+    kw: dict[str, Any] = {
+        "ra": cat.ra,
+        "dec": cat.dec,
+        "w": cat.w,
+        "ra_units": "deg",
+        "dec_units": "deg",
+        "g1": cat.e1 - np.average(cat.e1, weights=cat.w),
+        "g2": cat.e2 - np.average(cat.e2, weights=cat.w),
+    }
     if patched and (centers := get_patch_centers(cat, cfg, shared)[0]) is not None:
         kw["patch_centers"] = centers
     tc = treecorr.Catalog(**kw)
@@ -247,95 +240,79 @@ def _jk_mean(
 
 def _jk_alpha(e1, e2, p1, p2, w, blocks) -> dict[str, float]:
     _, g = np.unique(blocks, return_inverse=True)
-    sums = np.stack(
-        [
-            np.bincount(g, c)
-            for c in (
-                w,
-                w * e1,
-                w * e2,
-                w * p1,
-                w * p2,
-                w * e1 * p1,
-                w * e2 * p2,
-                w * p1**2,
-                w * p2**2,
-            )
-        ],
-        1,
+    cols = (
+        w,
+        w * e1,
+        w * e2,
+        w * p1,
+        w * p2,
+        w * e1 * p1,
+        w * e2 * p2,
+        w * p1**2,
+        w * p2**2,
     )
+    sums = np.stack([np.bincount(g, c) for c in cols], 1)
     sums = sums[sums[:, 0] > 0]
     tot = sums.sum(0)
 
     def _eval(t):
         sw, se1, se2, sp1, sp2, sep1, sep2, spp1, spp2 = t.T
-        n1, n2, d1, d2 = (
-            sep1 - se1 * sp1 / sw,
-            sep2 - se2 * sp2 / sw,
-            spp1 - sp1**2 / sw,
-            spp2 - sp2**2 / sw,
-        )
+        n1, n2 = sep1 - se1 * sp1 / sw, sep2 - se2 * sp2 / sw
+        d1, d2 = spp1 - sp1**2 / sw, spp2 - sp2**2 / sw
         with np.errstate(divide="ignore", invalid="ignore"):
             return np.stack([(n1 + n2) / (d1 + d2), n1 / d1, n2 / d2], -1)
 
     cf = _eval(tot[None])[0]
+    err = np.full(3, np.nan)
     if len(sums) >= 2:
         loo = _eval(tot[None] - sums)
         loo = loo[np.all(np.isfinite(loo), 1)]
-        err = (
-            np.sqrt((len(loo) - 1.0) / len(loo) * np.sum((loo - loo.mean(0)) ** 2, 0))
-            if len(loo) >= 2
-            else np.full(3, np.nan)
-        )
-    else:
-        err = np.full(3, np.nan)
-    return dict(
-        alpha=float(cf[0]),
-        sigma_alpha=float(err[0]),
-        alpha1=float(cf[1]),
-        sigma_alpha1=float(err[1]),
-        alpha2=float(cf[2]),
-        sigma_alpha2=float(err[2]),
-    )
+        if len(loo) >= 2:
+            err = np.sqrt(
+                (len(loo) - 1.0) / len(loo) * np.sum((loo - loo.mean(0)) ** 2, 0)
+            )
+    return {
+        "alpha": float(cf[0]),
+        "sigma_alpha": float(err[0]),
+        "alpha1": float(cf[1]),
+        "sigma_alpha1": float(err[1]),
+        "alpha2": float(cf[2]),
+        "sigma_alpha2": float(err[2]),
+    }
 
 
 def _safe_chi2_pte(
     vec: np.ndarray, cov: np.ndarray, npatch: int | None = None
 ) -> dict[str, Any]:
     v, c, dof = np.asarray(vec, float), np.asarray(cov, float), int(len(vec))
-    if (
-        dof == 0
-        or not (np.all(np.isfinite(v)) and np.all(np.isfinite(c)))
-        or (npatch is not None and npatch <= dof + 2)
-    ):
-        return dict(chi2=float("nan"), dof=dof, pte=float("nan"), hartlap=float("nan"))
+    bad = dof == 0 or not (np.all(np.isfinite(v)) and np.all(np.isfinite(c)))
+    if bad or (npatch is not None and npatch <= dof + 2):
+        return {
+            "chi2": float("nan"),
+            "dof": dof,
+            "pte": float("nan"),
+            "hartlap": float("nan"),
+        }
     h = float(b_modes.hartlap_factor(npatch, dof))
     try:
         chi2_raw, _, _ = statistics.chi2_and_pte(v, c)
     except np.linalg.LinAlgError:
         chi2_raw = float(v @ (np.linalg.pinv(c) @ v))
     chi2_val = float(chi2_raw) * h
-    return dict(
-        chi2=chi2_val,
-        dof=dof,
-        pte=float(stats.chi2.sf(chi2_val, dof)) if chi2_val >= 0 else float("nan"),
-        hartlap=h,
-    )
+    pte = float(stats.chi2.sf(chi2_val, dof)) if chi2_val >= 0 else float("nan")
+    return {"chi2": chi2_val, "dof": dof, "pte": pte, "hartlap": h}
 
 
 def _grade_pte(ptes: list[float], label: str) -> tuple[str, float, list[str]]:
-    if not (fin := [p for p in ptes if np.isfinite(p)]):
+    fin = [p for p in ptes if np.isfinite(p)]
+    if not fin:
         return "warn", float("nan"), []
     mp = min(fin)
-    return (
-        ("fail", mp, [f"{label} min PTE = {mp:.4g} < 0.003"])
-        if mp < 0.003
-        else (
-            ("warn", mp, [f"{label} min PTE = {mp:.4g} < 0.05"])
-            if mp < 0.05
-            else ("pass", mp, [])
-        )
-    )
+    if mp < 0.003:
+        return "fail", mp, [f"{label} min PTE = {mp:.4g} < 0.003"]
+    if mp < 0.05:
+        return "warn", mp, [f"{label} min PTE = {mp:.4g} < 0.05"]
+    return "pass", mp, []
 
 
 def _group_outliers(
@@ -349,14 +326,19 @@ def _group_outliers(
         cnt >= min_c,
     )
     if int(np.count_nonzero(ok)) < 5:
-        z = np.zeros(len(uniq))
-    else:
-        m1, m2 = np.median(ge1[ok]), np.median(ge2[ok])
-        z = np.hypot(
-            (ge1 - m1) / max(1.4826 * np.median(np.abs(ge1[ok] - m1)), 1e-5),
-            (ge2 - m2) / max(1.4826 * np.median(np.abs(ge2[ok] - m2)), 1e-5),
-        )
-    return uniq, inv, cnt, tw, ge1, ge2, ok, z
+        return uniq, inv, cnt, tw, ge1, ge2, ok, np.zeros(len(uniq))
+    m1, m2 = np.median(ge1[ok]), np.median(ge2[ok])
+    s1 = max(1.4826 * np.median(np.abs(ge1[ok] - m1)), 1e-5)
+    s2 = max(1.4826 * np.median(np.abs(ge2[ok] - m2)), 1e-5)
+    return uniq, inv, cnt, tw, ge1, ge2, ok, np.hypot((ge1 - m1) / s1, (ge2 - m2) / s2)
+
+
+def _use_tomo(cat: CatalogData, cfg: ValidationConfig) -> bool:
+    return (
+        cat.has_tomography()
+        if cfg.tomography is None
+        else (cfg.tomography and cat.has_tomography())
+    )
 
 
 def check_catalog_summary(
@@ -368,10 +350,8 @@ def check_catalog_summary(
     blocks, block_kind = get_sky_blocks(cat, shared)
     c1, sc1 = _jk_mean(cat.e1, cat.w, blocks)
     c2, sc2 = _jk_mean(cat.e2, cat.w, blocks)
-    z1, z2 = (
-        (abs(c1) / sc1 if (np.isfinite(sc1) and sc1 > 0) else 0.0),
-        (abs(c2) / sc2 if (np.isfinite(sc2) and sc2 > 0) else 0.0),
-    )
+    z1 = abs(c1) / sc1 if (np.isfinite(sc1) and sc1 > 0) else 0.0
+    z2 = abs(c2) / sc2 if (np.isfinite(sc2) and sc2 > 0) else 0.0
 
     cal: dict[str, Any] = {}
     if isinstance(rec := cat.calibration_record, dict):
@@ -380,20 +360,16 @@ def check_catalog_summary(
                 arr = np.asarray(rec[k], float)
                 cal[k] = arr.tolist()
                 if k == "R" and arr.shape == (2, 2):
-                    cal.update(
-                        R11=float(arr[0, 0]),
-                        R22=float(arr[1, 1]),
-                        R_mean=float(0.5 * (arr[0, 0] + arr[1, 1])),
+                    cal["R11"], cal["R22"], cal["R_mean"] = (
+                        float(arr[0, 0]),
+                        float(arr[1, 1]),
+                        float(0.5 * (arr[0, 0] + arr[1, 1])),
                     )
         if isinstance(rec.get("cells"), dict):
             cal["n_response_cells"] = len(rec["cells"].get("R", []))
-        cal.update(
-            {
-                k: rec[k]
-                for k in ("n_tiles", "sample", "moments_3x2pt", "moments_released")
-                if k in rec
-            }
-        )
+        for k in ("n_tiles", "sample", "moments_3x2pt", "moments_released"):
+            if k in rec:
+                cal[k] = rec[k]
         if isinstance(rec.get("samples"), dict):
             cal["samples"] = {
                 sk: {k: sr[k] for k in ("R", "c_g", "count", "weight") if k in sr}
@@ -401,34 +377,25 @@ def check_catalog_summary(
                 if isinstance(sr, dict)
             }
 
-    use_tomo = (
-        cat.has_tomography()
-        if cfg.tomography is None
-        else (cfg.tomography and cat.has_tomography())
-    )
     tomo = {}
-    if use_tomo:
-        tomo_mask = cat.bin_id >= 0
-        tomo_area = float(
-            occupied_area_deg2(cat.ra[tomo_mask], cat.dec[tomo_mask], nside=4096)
-        )
+    if _use_tomo(cat, cfg):
+        tm = cat.bin_id >= 0
+        t_area = float(occupied_area_deg2(cat.ra[tm], cat.dec[tm], nside=4096))
         for b in cat.bin_values():
             m = cat.bin_id == b
-            be = survey.effective_survey_stats(
-                cat.e1[m], cat.e2[m], cat.w[m], tomo_area
-            )
+            be = survey.effective_survey_stats(cat.e1[m], cat.e2[m], cat.w[m], t_area)
             bc1, bsc1 = _jk_mean(cat.e1[m], cat.w[m], blocks[m])
             bc2, bsc2 = _jk_mean(cat.e2[m], cat.w[m], blocks[m])
-            tomo[f"bin{b + 1}"] = dict(
-                n_gal=int(np.count_nonzero(m)),
-                area_deg2=tomo_area,
-                n_eff=float(be["n_eff"]),
-                sigma_e=float(be["sigma_e"]),
-                mean_e1=bc1,
-                sigma_e1=bsc1,
-                mean_e2=bc2,
-                sigma_e2=bsc2,
-            )
+            tomo[f"bin{b + 1}"] = {
+                "n_gal": int(np.count_nonzero(m)),
+                "area_deg2": t_area,
+                "n_eff": float(be["n_eff"]),
+                "sigma_e": float(be["sigma_e"]),
+                "mean_e1": bc1,
+                "sigma_e1": bsc1,
+                "mean_e2": bc2,
+                "sigma_e2": bsc2,
+            }
 
     outliers: dict[str, Any] = {}
     if cat.tile_id is not None:
@@ -441,23 +408,23 @@ def check_catalog_summary(
         )
         bad = np.flatnonzero(ok_t & (zt > 4.2))
         bad = bad[np.argsort(zt[bad])[::-1]]
-        outliers["tiles"] = dict(
-            n_tiles=len(ut),
-            n_valid=int(np.count_nonzero(ok_t)),
-            n_outliers_4p2sigma=len(bad),
-            top_outliers=[
-                dict(
-                    tile=str(ut[i]),
-                    ra=float(tra[i]),
-                    dec=float(tdec[i]),
-                    n_gal=int(tc[i]),
-                    mean_e1_1e3=float(1e3 * te1[i]),
-                    mean_e2_1e3=float(1e3 * te2[i]),
-                    z_score=float(zt[i]),
-                )
+        outliers["tiles"] = {
+            "n_tiles": len(ut),
+            "n_valid": int(np.count_nonzero(ok_t)),
+            "n_outliers_4p2sigma": len(bad),
+            "top_outliers": [
+                {
+                    "tile": str(ut[i]),
+                    "ra": float(tra[i]),
+                    "dec": float(tdec[i]),
+                    "n_gal": int(tc[i]),
+                    "mean_e1_1e3": float(1e3 * te1[i]),
+                    "mean_e2_1e3": float(1e3 * te2[i]),
+                    "z_score": float(zt[i]),
+                }
                 for i in bad[:15]
             ],
-        )
+        }
         if cat.tile_response_table is not None:
             rt = cat.tile_response_table
             r32 = np.asarray(rt["res32"], float)
@@ -468,10 +435,10 @@ def check_catalog_summary(
     _, _, _, _, _, _, ok256, z256 = _group_outliers(
         hp.ang2pix(256, cat.ra, cat.dec, lonlat=True), cat.e1, cat.e2, cat.w, 100
     )
-    outliers["patches_14arcmin"] = dict(
-        n_patches_valid=int(np.count_nonzero(ok256)),
-        n_outliers_4p2sigma=int(np.count_nonzero(ok256 & (z256 > 4.2))),
-    )
+    outliers["patches_14arcmin"] = {
+        "n_patches_valid": int(np.count_nonzero(ok256)),
+        "n_outliers_4p2sigma": int(np.count_nonzero(ok256 & (z256 > 4.2))),
+    }
 
     if cat.joint_slices is not None:
         slices = cat.joint_slices
@@ -481,18 +448,17 @@ def check_catalog_summary(
             if (cat.size_ratio is not None and cat.snr is not None)
             else (None, None)
         )
+        fwhm = (
+            FWHM_SCALE * np.sqrt(np.maximum(cat.t_psf, 0.0))
+            if cat.t_psf is not None
+            else None
+        )
         specs = (
             ("abs_gal_b", abs_gal_b(cat.ra, cat.dec), GALB_EDGES),
             ("size_catalog", cat.size_ratio, SIZE_EDGES),
             ("size_round", sr_p[0], SIZE_EDGES),
             ("snr_round", sr_p[1], SNR_R_EDGES),
-            (
-                "psf_fwhm",
-                FWHM_SCALE * np.sqrt(np.maximum(cat.t_psf, 0.0))
-                if cat.t_psf is not None
-                else None,
-                PSF_FWHM_EDGES,
-            ),
+            ("psf_fwhm", fwhm, PSF_FWHM_EDGES),
             ("mag_r", cat.mag_r, MAG_EDGES),
             ("g_share", cat.g_share, GSHARE_EDGES),
         )
@@ -514,13 +480,13 @@ def check_catalog_summary(
             br = _jk_alpha(
                 cat.e1[ok_b], cat.e2[ok_b], xi, xi, cat.w[ok_b], blocks[ok_b]
             )
-            wtb = dict(
-                size_definition="round" if cat.snr is not None else "catalog",
-                B_g1_1e4=1e4 * br["alpha1"],
-                sigma_B_g1_1e4=1e4 * br["sigma_alpha1"],
-                B_g2_1e4=1e4 * br["alpha2"],
-                sigma_B_g2_1e4=1e4 * br["sigma_alpha2"],
-            )
+            wtb = {
+                "size_definition": "round" if cat.snr is not None else "catalog",
+                "B_g1_1e4": 1e4 * br["alpha1"],
+                "sigma_B_g1_1e4": 1e4 * br["sigma_alpha1"],
+                "B_g2_1e4": 1e4 * br["alpha2"],
+                "sigma_B_g2_1e4": 1e4 * br["sigma_alpha2"],
+            }
 
     if cat.n_nonfinite_dropped > 0:
         warn.append(
@@ -532,57 +498,55 @@ def check_catalog_summary(
     ):
         status = "fail"
     elif (abs(c1) > 5e-4 and z1 > 3.0) or (abs(c2) > 5e-4 and z2 > 3.0):
-        status, warn = (
-            "fail",
-            warn
-            + [
-                f"Mean shear >5e-4 at >3sigma: <e1>={c1:+.2e} ({z1:.1f}s), <e2>={c2:+.2e} ({z2:.1f}s)."
-            ],
+        status = "fail"
+        warn.append(
+            f"Mean shear >5e-4 at >3sigma: <e1>={c1:+.2e} ({z1:.1f}s), <e2>={c2:+.2e} ({z2:.1f}s)."
         )
     elif abs(c1) > 5e-4 or abs(c2) > 5e-4:
-        status, warn = (
-            "warn",
-            warn
-            + [f"Mean shear >5e-4 (within 3sigma): <e1>={c1:+.2e}, <e2>={c2:+.2e}."],
+        status = "warn"
+        warn.append(
+            f"Mean shear >5e-4 (within 3sigma): <e1>={c1:+.2e}, <e2>={c2:+.2e}."
         )
     if "R11" in cal and "R22" in cal and abs(cal["R11"] - cal["R22"]) > 0.01:
-        status, warn = (
-            ("warn" if status == "pass" else status),
-            warn + [f"|R11 - R22| = {abs(cal['R11'] - cal['R22']):.4f} > 0.01"],
-        )
+        status = "warn" if status == "pass" else status
+        warn.append(f"|R11 - R22| = {abs(cal['R11'] - cal['R22']):.4f} > 0.01")
 
-    metrics = dict(
-        n_gal=cat.n_gal,
-        n_raw=cat.n_raw,
-        n_nonfinite_dropped=cat.n_nonfinite_dropped,
-        area_deg2=area_deg2,
-        n_eff=float(eff["n_eff"]),
-        sigma_e=float(eff["sigma_e"]),
-        sum_w=float(eff["sum_w"]),
-        sum_w2=float(eff["sum_w2"]),
-        mean_e1=c1,
-        sigma_e1=sc1,
-        z_e1=z1,
-        mean_e2=c2,
-        sigma_e2=sc2,
-        z_e2=z2,
-        jackknife_blocks=block_kind,
-        calibration=cal,
-        tomography=tomo,
-        outliers=outliers,
-        slices=slices,
-        within_tile_B=wtb,
-    )
+    metrics: dict[str, Any] = {
+        "n_gal": cat.n_gal,
+        "n_raw": cat.n_raw,
+        "n_nonfinite_dropped": cat.n_nonfinite_dropped,
+        "area_deg2": area_deg2,
+        "n_eff": float(eff["n_eff"]),
+        "sigma_e": float(eff["sigma_e"]),
+        "sum_w": float(eff["sum_w"]),
+        "sum_w2": float(eff["sum_w2"]),
+        "mean_e1": c1,
+        "sigma_e1": sc1,
+        "z_e1": z1,
+        "mean_e2": c2,
+        "sigma_e2": sc2,
+        "z_e2": z2,
+        "jackknife_blocks": block_kind,
+        "calibration": cal,
+        "tomography": tomo,
+        "outliers": outliers,
+        "slices": slices,
+        "within_tile_B": wtb,
+    }
     if cat.gaia_star is not None:
         metrics["gaia_star_weight_pct"] = float(
             100.0 * np.sum(cat.w[cat.gaia_star]) / max(float(np.sum(cat.w)), 1e-30)
         )
     if cat.shard_cache_stats is not None:
         metrics["shard_cache"] = cat.shard_cache_stats
+    summary = (
+        f"N={cat.n_gal:,}  area={area_deg2:.1f} deg2  n_eff={eff['n_eff']:.2f}/arcmin2  "
+        f"sigma_e={eff['sigma_e']:.4f}  <e1>={1e4 * c1:+.2f}+/-{1e4 * sc1:.2f}  <e2>={1e4 * c2:+.2f}+/-{1e4 * sc2:.2f} [1e-4]"
+    )
     return TestResult(
         "catalog_summary",
         status,
-        f"N={cat.n_gal:,}  area={area_deg2:.1f} deg2  n_eff={eff['n_eff']:.2f}/arcmin2  sigma_e={eff['sigma_e']:.4f}  <e1>={1e4 * c1:+.2f}+/-{1e4 * sc1:.2f}  <e2>={1e4 * c2:+.2f}+/-{1e4 * sc2:.2f} [1e-4]",
+        summary,
         metrics,
         time.perf_counter() - t0,
         peak_rss_mb(),
@@ -620,6 +584,7 @@ def check_psf_object(
     one_pt = _jk_alpha(
         cat.e1[ok], cat.e2[ok], cat.e1_psf[ok], cat.e2_psf[ok], cat.w[ok], blocks[ok]
     )
+
     spin2: dict[str, Any] = {}
     try:
         from shear_psf_leakage import leakage as spl_leakage
@@ -648,14 +613,11 @@ def check_psf_object(
     ):
         if p1 is None or p2 is None:
             continue
-        ok_b = (
-            np.isfinite(p1)
-            & np.isfinite(p2)
-            & (p1 > -9.0)
-            & (p2 > -9.0)
-            & (cat.g_share >= 1e-6 if (b == "g" and cat.g_share is not None) else True)
-            & (cat.z_fitted if (b == "z" and cat.z_fitted is not None) else True)
-        )
+        ok_b = np.isfinite(p1) & np.isfinite(p2) & (p1 > -9.0) & (p2 > -9.0)
+        if b == "g" and cat.g_share is not None:
+            ok_b &= cat.g_share >= 1e-6
+        if b == "z" and cat.z_fitted is not None:
+            ok_b &= cat.z_fitted
         if np.count_nonzero(ok_b) >= 50:
             bands[b] = _jk_alpha(
                 cat.e1[ok_b],
@@ -665,6 +627,7 @@ def check_psf_object(
                 cat.w[ok_b],
                 blocks[ok_b],
             )
+
     by_size = (
         scorecard_measure.alpha_by_size(
             np.array([cat.e1[ok], cat.e2[ok]]),
@@ -676,46 +639,37 @@ def check_psf_object(
         if (cat.size_ratio is not None and int(np.unique(blocks[ok]).size) >= 2)
         else {}
     )
-    use_tomo = (
-        cat.has_tomography()
-        if cfg.tomography is None
-        else (cfg.tomography and cat.has_tomography())
-    )
     by_bin = {
         f"bin{b + 1}": _jk_alpha(
             cat.e1[m], cat.e2[m], cat.e1_psf[m], cat.e2_psf[m], cat.w[m], blocks[m]
         )
-        for b in (cat.bin_values() if use_tomo else ())
+        for b in (cat.bin_values() if _use_tomo(cat, cfg) else ())
         if np.count_nonzero(m := ok & (cat.bin_id == b)) >= 50
     }
     a, sa = one_pt["alpha"], one_pt["sigma_alpha"]
     z_a = abs(a) / sa if (np.isfinite(sa) and sa > 0) else 0.0
-    status, warn = (
-        ("warn", [])
-        if not np.isfinite(a)
-        else (
-            ("fail", [f"|alpha|={abs(a):.4f} > 0.015 ({z_a:.1f}sigma)"])
-            if (abs(a) > 0.015 and z_a > 3.0)
-            else (
-                ("warn", [f"|alpha|={abs(a):.4f} > 0.015"])
-                if abs(a) > 0.015
-                else ("pass", [])
-            )
-        )
-    )
+    if not np.isfinite(a):
+        status, warn = "warn", []
+    elif abs(a) > 0.015 and z_a > 3.0:
+        status, warn = "fail", [f"|alpha|={abs(a):.4f} > 0.015 ({z_a:.1f}sigma)"]
+    elif abs(a) > 0.015:
+        status, warn = "warn", [f"|alpha|={abs(a):.4f} > 0.015"]
+    else:
+        status, warn = "pass", []
+    metrics = {
+        "n_used": int(np.count_nonzero(ok)),
+        "jackknife_blocks": block_kind,
+        "one_point": one_pt,
+        "spin2_linear": spin2,
+        "bands": bands,
+        "by_size": by_size,
+        "by_bin": by_bin,
+    }
     return TestResult(
         "psf_object",
         status,
         f"alpha={a:+.4f}+/-{sa:.4f} (a1={one_pt['alpha1']:+.4f}, a2={one_pt['alpha2']:+.4f})",
-        dict(
-            n_used=int(np.count_nonzero(ok)),
-            jackknife_blocks=block_kind,
-            one_point=one_pt,
-            spin2_linear=spin2,
-            bands=bands,
-            by_size=by_size,
-            by_bin=by_bin,
-        ),
+        metrics,
         time.perf_counter() - t0,
         peak_rss_mb(),
         warn,
@@ -740,24 +694,18 @@ def check_preferred_axis(
             runtime_s=time.perf_counter() - t0,
             peak_rss_mb=peak_rss_mb(),
         )
-    parts, use_tomo = (
-        min(preferred_axis.PARTS, min_sq),
-        (
-            cat.has_tomography()
-            if cfg.tomography is None
-            else (cfg.tomography and cat.has_tomography())
-        ),
-    )
+    parts, tomo = min(preferred_axis.PARTS, min_sq), _use_tomo(cat, cfg)
+    src = {
+        "ra": cat.ra,
+        "dec": cat.dec,
+        "w": cat.w,
+        "e1": cat.e1,
+        "e2": cat.e2,
+        "bin": cat.bin_id if tomo else np.full(cat.n_gal, -1, np.int8),
+    }
     res = preferred_axis.measure(
-        dict(
-            ra=cat.ra,
-            dec=cat.dec,
-            w=cat.w,
-            e1=cat.e1,
-            e2=cat.e2,
-            bin=cat.bin_id if use_tomo else np.full(cat.n_gal, -1, np.int8),
-        ),
-        by_bin=use_tomo,
+        src,
+        by_bin=tomo,
         grids=grids,
         parts=parts,
         workers=max(1, min(int(cfg.threads), min_sq)),
@@ -782,16 +730,16 @@ def check_preferred_axis(
         )
         if np.any(sel) and float(w_a[sel].sum()) > 0:
             a = w_a[sel] / float(w_a[sel].sum())
-            bands[bn] = dict(
-                D_1e6=float(1e6 * (a @ d_a[sel])),
-                sigma_D_1e6=float(
+            bands[bn] = {
+                "D_1e6": float(1e6 * (a @ d_a[sel])),
+                "sigma_D_1e6": float(
                     1e6 * math.sqrt(max(float(a @ cd[np.ix_(sel, sel)] @ a), 0.0))
                 ),
-                X_1e6=float(1e6 * (a @ x_a[sel])),
-                sigma_X_1e6=float(
+                "X_1e6": float(1e6 * (a @ x_a[sel])),
+                "sigma_X_1e6": float(
                     1e6 * math.sqrt(max(float(a @ cx[np.ix_(sel, sel)] @ a), 0.0))
                 ),
-            )
+            }
     ok = (w_a > 0) & np.isfinite(d_a) & np.isfinite(x_a)
     np_h = parts if parts > int(ok.sum()) + 2 else None
     sd, sx = (
@@ -801,30 +749,31 @@ def check_preferred_axis(
     status, _, warn = _grade_pte([sd["pte"], sx["pte"]], "Preferred-axis")
     b8 = bands.get("8_20")
     b_txt = f"8-20' D={b8['D_1e6']:+.2f}+/-{b8['sigma_D_1e6']:.2f}e-6  " if b8 else ""
+    all_block = {
+        "D": ap["D"],
+        "X": ap["X"],
+        "weight": ap["weight"],
+        "bands": bands,
+        "sigma_D": np.sqrt(np.maximum(np.diag(cd), 0.0)).tolist(),
+        "sigma_X": np.sqrt(np.maximum(np.diag(cx), 0.0)).tolist(),
+        "chi2_D": sd["chi2"],
+        "dof_D": sd["dof"],
+        "pte_D": sd["pte"],
+        "chi2_X": sx["chi2"],
+        "dof_X": sx["dof"],
+        "pte_X": sx["pte"],
+    }
     return TestResult(
         "preferred_axis",
         status,
         f"{b_txt}PTE(D)={sd['pte']:.3f}  PTE(X)={sx['pte']:.3f}  (parts={parts})",
-        dict(
-            edges=res["edges"],
-            parts=parts,
-            n_bin_pairs=len(res["pairs"]) - 1,
-            pairs=res["pairs"][1:],
-            all=dict(
-                D=ap["D"],
-                X=ap["X"],
-                weight=ap["weight"],
-                bands=bands,
-                sigma_D=np.sqrt(np.maximum(np.diag(cd), 0.0)).tolist(),
-                sigma_X=np.sqrt(np.maximum(np.diag(cx), 0.0)).tolist(),
-                chi2_D=sd["chi2"],
-                dof_D=sd["dof"],
-                pte_D=sd["pte"],
-                chi2_X=sx["chi2"],
-                dof_X=sx["dof"],
-                pte_X=sx["pte"],
-            ),
-        ),
+        {
+            "edges": res["edges"],
+            "parts": parts,
+            "n_bin_pairs": len(res["pairs"]) - 1,
+            "pairs": res["pairs"][1:],
+            "all": all_block,
+        },
         time.perf_counter() - t0,
         peak_rss_mb(),
         warn,
@@ -841,22 +790,24 @@ def check_systematic_splits(
         if (cat.has_tomography() and cfg.tomography is not False)
         else np.zeros(cat.n_gal, np.int8)
     )
-    props = [("abs_gal_b", abs_gal_b(cat.ra, cat.dec))] + [
-        (n, a)
-        for n, a in (
-            ("snr", cat.snr),
-            ("size_ratio", cat.size_ratio),
-            ("t_psf", cat.t_psf),
-            ("mag_r", cat.mag_r),
-            ("g_share", cat.g_share),
-            ("n_epoch", cat.n_epoch),
-        )
-        if a is not None
-        and np.count_nonzero(np.isfinite(a)) >= 100
-        and np.nanmax(a) > np.nanmin(a)
-    ]
+    props: list[tuple[str, np.ndarray]] = [("abs_gal_b", abs_gal_b(cat.ra, cat.dec))]
+    for n, a in (
+        ("snr", cat.snr),
+        ("size_ratio", cat.size_ratio),
+        ("t_psf", cat.t_psf),
+        ("mag_r", cat.mag_r),
+        ("g_share", cat.g_share),
+        ("n_epoch", cat.n_epoch),
+    ):
+        if (
+            a is not None
+            and np.count_nonzero(np.isfinite(a)) >= 100
+            and np.nanmax(a) > np.nanmin(a)
+        ):
+            props.append((n, a))
     if cat.z_fitted is not None and np.any(cat.z_fitted) and not np.all(cat.z_fitted):
         props.append(("z_fitted", cat.z_fitted.astype(float)))
+
     splits, max_z, max_name, k = {}, 0.0, "", int(blocks.max()) + 1
     for pname, arr in props:
         half, factor = null_tests_3x2pt.halves(arr, cat.w, bins_arr, cell=cat.cell)
@@ -883,6 +834,7 @@ def check_systematic_splits(
             act = (wl > 0) | (wh > 0)
             lwl, lwh = twl - wl[act], twh - wh[act]
             ok_j = (lwl > 0) & (lwh > 0)
+            err = float("nan")
             if int(np.count_nonzero(ok_j)) >= 2:
                 est = (teh - eh[act][ok_j]) / lwh[ok_j] - (tel - el[act][ok_j]) / lwl[
                     ok_j
@@ -890,8 +842,6 @@ def check_systematic_splits(
                 err = math.sqrt(
                     (len(est) - 1.0) / len(est) * float(np.sum((est - est.mean()) ** 2))
                 )
-            else:
-                err = float("nan")
             vals.append(teh / twh - tel / twl)
             errs.append(err)
         zh = max(
@@ -900,16 +850,16 @@ def check_systematic_splits(
         )
         if zh > max_z:
             max_z, max_name = zh, pname
-        splits[pname] = dict(
-            n_low=int(np.count_nonzero(lo)),
-            n_high=int(np.count_nonzero(hi)),
-            color_matched=cat.cell is not None,
-            dc1_1e3=1e3 * vals[0],
-            sigma_dc1_1e3=1e3 * errs[0],
-            dc2_1e3=1e3 * vals[1],
-            sigma_dc2_1e3=1e3 * errs[1],
-            max_sigma=zh,
-        )
+        splits[pname] = {
+            "n_low": int(np.count_nonzero(lo)),
+            "n_high": int(np.count_nonzero(hi)),
+            "color_matched": cat.cell is not None,
+            "dc1_1e3": 1e3 * vals[0],
+            "sigma_dc1_1e3": 1e3 * errs[0],
+            "dc2_1e3": 1e3 * vals[1],
+            "sigma_dc2_1e3": 1e3 * errs[1],
+            "max_sigma": zh,
+        }
 
     mcal = (
         measure_mcal_fft(
@@ -924,23 +874,18 @@ def check_systematic_splits(
     if max_z > 5.0:
         status, warn = "warn", [f"Largest split shift: {max_name} ({max_z:.1f}sigma)"]
     if mcal and np.isfinite(mcal["max_abs_m32_1e3"]) and mcal["max_abs_m32_1e3"] > 1.0:
-        status, warn = (
-            "warn",
-            warn + [f"2pt 32-cell max|m_cal|={mcal['max_abs_m32_1e3']:.2f}e-3"],
-        )
-    summary = (
-        f"{len(splits)} property splits (max |dc|/sigma={max_z:.1f} on {max_name or 'none'})"
-        + (
-            f"; FFT max|m_cal_32|={mcal['max_abs_m32_1e3']:.2f}e-3"
-            if (mcal and np.isfinite(mcal["max_abs_m32_1e3"]))
-            else ""
-        )
+        status = "warn"
+        warn.append(f"2pt 32-cell max|m_cal|={mcal['max_abs_m32_1e3']:.2f}e-3")
+    extra = (
+        f"; FFT max|m_cal_32|={mcal['max_abs_m32_1e3']:.2f}e-3"
+        if (mcal and np.isfinite(mcal["max_abs_m32_1e3"]))
+        else ""
     )
     return TestResult(
         "systematic_splits",
         status,
-        summary,
-        dict(jackknife_blocks=block_kind, splits=splits, mcal_2pt=mcal),
+        f"{len(splits)} property splits (max |dc|/sigma={max_z:.1f} on {max_name or 'none'}){extra}",
+        {"jackknife_blocks": block_kind, "splits": splits, "mcal_2pt": mcal},
         time.perf_counter() - t0,
         peak_rss_mb(),
         warn,
@@ -949,81 +894,10 @@ def check_systematic_splits(
 
 def _psd_floor(mat: np.ndarray) -> np.ndarray:
     ev, u = np.linalg.eigh(mat)
-    return (
-        mat
-        if ev.min() > 0
-        else (
-            u
-            * np.maximum(ev, max(abs(float(ev.min())), float(ev.max()) * 1e-12, 1e-30))
-        )
-        @ u.T
-    )
-
-
-def _psf_scale_jk(cat, cfg, shared, ra_s, dec_s, ws, fields, tc_cfg):
-    import treecorr
-
-    centers, _ = get_patch_centers(cat, cfg, shared)
-    tc_jk = {
-        k: v for k, v in tc_cfg.items() if k not in ("ra_units", "dec_units")
-    } | dict(
-        var_method="jackknife" if centers is not None else "shot",
-        **({"cross_patch_weight": "match"} if centers is not None else {}),
-    )
-    pk = {"patch_centers": centers} if centers is not None else {}
-    gal_c = get_gal_tc(cat, cfg, shared, patched=centers is not None)
-    gal_u = treecorr.Catalog(
-        ra=cat.ra,
-        dec=cat.dec,
-        w=cat.w,
-        g1=np.ones_like(cat.w),
-        g2=np.zeros_like(cat.w),
-        ra_units="deg",
-        dec_units="deg",
-        **pk,
-    )
-    ps = dict(ra=ra_s, dec=dec_s, ra_units="deg", dec_units="deg", **pk)
-    raw_c = [treecorr.Catalog(**ps, g1=a, g2=b) for a, b in fields]
-    w_c = [treecorr.Catalog(**ps, w=ws, g1=a, g2=b) for a, b in fields]
-    cen_c = [
-        treecorr.Catalog(
-            **ps,
-            w=ws,
-            g1=a - np.average(a, weights=ws),
-            g2=b - np.average(b, weights=ws),
-        )
-        for a, b in fields
-    ]
-
-    def _gg(c1, c2=None):
-        g = treecorr.GGCorrelation(tc_jk)
-        g.process(c1) if c2 is None else g.process(c1, c2)
-        return g
-
-    tau_c, c_c = [_gg(gal_c, rc) for rc in raw_c], [_gg(gal_u, rc) for rc in raw_c]
-    theta, tau_v = tau_c[0].meanr.copy(), np.concatenate([g.xip for g in tau_c])
-    v0 = (
-        treecorr.estimate_multi_cov(
-            tau_c, "jackknife", func=lambda gs: np.concatenate([g.xip for g in gs])
-        )
-        if centers is not None
-        else np.diag(np.concatenate([g.varxip for g in tau_c]))
-    )
-    design = np.column_stack(
-        [
-            *[
-                np.concatenate([_gg(w_c[i], raw_c[j]).xip for j in range(3)])
-                for i in range(3)
-            ],
-            np.concatenate([g.xip for g in c_c]),
-            np.concatenate([-g.xip_im for g in c_c]),
-        ]
-    )
-    m_cen = np.zeros((3, 3, len(theta)))
-    for i in range(3):
-        for j in range(i, 3):
-            m_cen[i, j] = m_cen[j, i] = _gg(cen_c[i], None if i == j else cen_c[j]).xip
-    return _psd_floor(v0), tau_v, design, theta, m_cen
+    if ev.min() > 0:
+        return mat
+    floor = max(abs(float(ev.min())), float(ev.max()) * 1e-12, 1e-30)
+    return (u * np.maximum(ev, floor)) @ u.T
 
 
 def check_psf_scale(
@@ -1060,13 +934,7 @@ def check_psf_scale(
         stars.t_psf[keep],
         stars.t_star[keep],
     )
-    de1, de2, frac_dt, q1, q2 = (
-        s1 - p1,
-        s2 - p2,
-        (ts - tp) / tp,
-        s1 * (1.0 - tp / ts),
-        s2 * (1.0 - tp / ts),
-    )
+    de1, de2, frac_dt = s1 - p1, s2 - p2, (ts - tp) / tp
     _, s_blk = np.unique(
         stars.exposure[keep]
         if stars.exposure is not None
@@ -1077,68 +945,53 @@ def check_psf_scale(
     mean_de1, sig_de1 = _jk_mean(de1, ws, s_blk)
     mean_de2, sig_de2 = _jk_mean(de2, ws, s_blk)
     rms_de = math.sqrt(0.5 * float(np.average(de1**2 + de2**2, weights=ws)))
-    s_de_p, s_q_p = (
-        _jk_alpha(de1, de2, p1, p2, ws, s_blk),
-        _jk_alpha(q1, q2, p1, p2, ws, s_blk),
-    )
 
     xi_pm = get_fiducial_xi_pm(cat, shared)
-    use_th = cfg.psf_cov == "th" or (
-        cfg.psf_cov == "auto" and cat.n_gal <= 15_000_000 and len(ra_s) <= 1_500_000
+    tc_cfg = {
+        "min_sep": float(cfg.theta_min),
+        "max_sep": float(cfg.theta_max),
+        "nbins": int(cfg.nbins),
+        "sep_units": "arcmin",
+        "ra_units": "deg",
+        "dec_units": "deg",
+        "min_top": 6,
+        "num_threads": int(cfg.threads),
+        "bin_slop": min(
+            1.0, 0.01 / (math.log(cfg.theta_max / cfg.theta_min) / cfg.nbins)
+        ),
+    }
+    inp = leakage_fit.measure_sample_inputs(
+        {"RA": cat.ra, "Dec": cat.dec, "w": cat.w, "e1": cat.e1, "e2": cat.e2},
+        {
+            "RA": ra_s,
+            "DEC": dec_s,
+            "HSM_G1_PSF": p1,
+            "HSM_G2_PSF": p2,
+            "HSM_G1_STAR": s1,
+            "HSM_G2_STAR": s2,
+            "HSM_T_PSF": tp,
+            "HSM_T_STAR": ts,
+        },
+        tc_cfg,
+        params=scorecard_measure.STAR_LEAKAGE_PARAMS,
+        xi_plus=xi_pm[0],
+        xi_minus=xi_pm[1],
+        match_rho_sky=True,
+        nside=128,
     )
-    tc_cfg = dict(
-        min_sep=float(cfg.theta_min),
-        max_sep=float(cfg.theta_max),
-        nbins=int(cfg.nbins),
-        sep_units="arcmin",
-        ra_units="deg",
-        dec_units="deg",
-        min_top=6,
-        num_threads=int(cfg.threads),
-        bin_slop=min(1.0, 0.01 / (math.log(cfg.theta_max / cfg.theta_min) / cfg.nbins)),
+    v0, tau_v, design, theta, m_cen = (
+        _psd_floor(inp["v0"]),
+        inp["tau"],
+        inp["design"],
+        inp["theta"],
+        inp["m_cen"],
     )
-    if use_th:
-        cov_kind = "theory_CovTauTh"
-        inp = leakage_fit.measure_sample_inputs(
-            dict(RA=cat.ra, Dec=cat.dec, w=cat.w, e1=cat.e1, e2=cat.e2),
-            dict(
-                RA=ra_s,
-                DEC=dec_s,
-                HSM_G1_PSF=p1,
-                HSM_G2_PSF=p2,
-                HSM_G1_STAR=s1,
-                HSM_G2_STAR=s2,
-                HSM_T_PSF=tp,
-                HSM_T_STAR=ts,
-            ),
-            tc_cfg,
-            params=scorecard_measure.STAR_LEAKAGE_PARAMS,
-            xi_plus=xi_pm[0],
-            xi_minus=xi_pm[1],
-            match_rho_sky=True,
-            nside=128,
-        )
-        v0, tau_v, design, theta, m_cen = (
-            _psd_floor(inp["v0"]),
-            inp["tau"],
-            inp["design"],
-            inp["theta"],
-            inp["m_cen"],
-        )
-    else:
-        cov_kind = "jackknife"
-        v0, tau_v, design, theta, m_cen = _psf_scale_jk(
-            cat, cfg, shared, ra_s, dec_s, ws, ((p1, p2), (de1, de2), (q1, q2)), tc_cfg
-        )
-
     fit_r = leakage_fit.fit(tau_v, design, v0, None, method="gls")
     sig_tau = np.sqrt(np.maximum(np.diag(v0), 0.0))
     xs, xs_sig, xs_bias = leakage_fit.xi_sys_plus(fit_r["theta"], fit_r["cov"], m_cen)
     xip_th = np.interp(theta, *xi_pm[0])
-    xi_rat, xi_rat_s = (
-        xs / np.where(np.abs(xip_th) > 1e-30, xip_th, np.nan),
-        xs_sig / np.where(np.abs(xip_th) > 1e-30, np.abs(xip_th), np.nan),
-    )
+    xi_rat = xs / np.where(np.abs(xip_th) > 1e-30, xip_th, np.nan)
+    xi_rat_s = xs_sig / np.where(np.abs(xip_th) > 1e-30, np.abs(xip_th), np.nan)
     nb, m_1_5, m_83 = (
         len(theta),
         (theta >= 1.0) & (theta <= 5.0),
@@ -1163,56 +1016,56 @@ def check_psf_scale(
         "chi2": float(fit_r["chi2"]),
         "dof": int(fit_r["dof"]),
         "pte": float(fit_r["pte"]),
-        "cov_method": cov_kind,
+        "cov_method": "theory_CovTauTh",
     }
-
     status = "pass"
     if np.isfinite(mean_dt) and abs(100.0 * mean_dt) > 0.25:
-        status, warn = "warn", warn + [f"PSF <dT/T>={100.0 * mean_dt:+.3f}% > 0.25%"]
+        status = "warn"
+        warn.append(f"PSF <dT/T>={100.0 * mean_dt:+.3f}% > 0.25%")
     if np.isfinite(rho1_1_5) and abs(rho1_1_5) > 3e-6:
-        status, warn = "warn", warn + [f"rho1(1-5')={rho1_1_5:.2e} > 3e-6"]
+        status = "warn"
+        warn.append(f"rho1(1-5')={rho1_1_5:.2e} > 3e-6")
     if np.isfinite(xisys_pct) and abs(xisys_pct) > 10.0:
-        status, warn = "fail", warn + [f"xi_sys/xi+(83-250')={xisys_pct:.2f}% > 10%"]
+        status = "fail"
+        warn.append(f"xi_sys/xi+(83-250')={xisys_pct:.2f}% > 10%")
+    metrics = {
+        "n_stars_used": int(len(ra_s)),
+        "n_stars_raw": stars.n_stars,
+        "n_stars_flagged": stars.n_flagged_dropped,
+        "star_residuals": {
+            "mean_dT_over_T_pct": 100.0 * mean_dt,
+            "sigma_dT_over_T_pct": 100.0 * sig_dt,
+            "mean_de1": mean_de1,
+            "sigma_de1": sig_de1,
+            "mean_de2": mean_de2,
+            "sigma_de2": sig_de2,
+            "rms_de": rms_de,
+        },
+        "theta": theta.tolist(),
+        "rho": {n: m_cen[i, j].tolist() for (i, j), n in RHO_PAIRS.items()},
+        "tau": {
+            n: {
+                "xip": tau_v[i * nb : (i + 1) * nb].tolist(),
+                "sigma": sig_tau[i * nb : (i + 1) * nb].tolist(),
+            }
+            for i, n in enumerate(("tau0", "tau2", "tau5"))
+        },
+        "fit": fit_p,
+        "xi_sys_plus": xs.tolist(),
+        "sigma_xi_sys_plus": xs_sig.tolist(),
+        "xi_sys_noise_bias": xs_bias.tolist(),
+        "xi_sys_over_xi_plus": xi_rat.tolist(),
+        "sigma_xi_sys_over_xi_plus": xi_rat_s.tolist(),
+        "rho1_1_5": rho1_1_5,
+        "xisys_over_xip_83_250_pct": xisys_pct,
+        "sigma_xisys_over_xip_83_250_pct": xisys_sig_pct,
+    }
+    summary = f"N_star={len(ra_s):,}  <dT/T>={100.0 * mean_dt:+.3f}%  alpha={fit_p['alpha']:+.4f}+/-{fit_p['sigma_alpha']:.4f}  beta={fit_p['beta']:+.2f}+/-{fit_p['sigma_beta']:.2f}  rho1(1-5')={rho1_1_5:.2e}  xi_sys/xi+(83-250')={xisys_pct:.2f}%"
     return TestResult(
         "psf_scale",
         status,
-        f"N_star={len(ra_s):,}  <dT/T>={100.0 * mean_dt:+.3f}%  alpha={fit_p['alpha']:+.4f}+/-{fit_p['sigma_alpha']:.4f}  beta={fit_p['beta']:+.2f}+/-{fit_p['sigma_beta']:.2f}  rho1(1-5')={rho1_1_5:.2e}  xi_sys/xi+(83-250')={xisys_pct:.2f}%",
-        dict(
-            n_stars_used=int(len(ra_s)),
-            n_stars_raw=stars.n_stars,
-            n_stars_flagged=stars.n_flagged_dropped,
-            star_residuals=dict(
-                mean_dT_over_T_pct=100.0 * mean_dt,
-                sigma_dT_over_T_pct=100.0 * sig_dt,
-                mean_de1=mean_de1,
-                sigma_de1=sig_de1,
-                mean_de2=mean_de2,
-                sigma_de2=sig_de2,
-                rms_de=rms_de,
-                s_de_p=s_de_p["alpha"],
-                sigma_s_de_p=s_de_p["sigma_alpha"],
-                s_q_p=s_q_p["alpha"],
-                sigma_s_q_p=s_q_p["sigma_alpha"],
-            ),
-            theta=theta.tolist(),
-            rho={n: m_cen[i, j].tolist() for (i, j), n in RHO_PAIRS.items()},
-            tau={
-                n: dict(
-                    xip=tau_v[i * nb : (i + 1) * nb].tolist(),
-                    sigma=sig_tau[i * nb : (i + 1) * nb].tolist(),
-                )
-                for i, n in enumerate(("tau0", "tau2", "tau5"))
-            },
-            fit=fit_p,
-            xi_sys_plus=xs.tolist(),
-            sigma_xi_sys_plus=xs_sig.tolist(),
-            xi_sys_noise_bias=xs_bias.tolist(),
-            xi_sys_over_xi_plus=xi_rat.tolist(),
-            sigma_xi_sys_over_xi_plus=xi_rat_s.tolist(),
-            rho1_1_5=rho1_1_5,
-            xisys_over_xip_83_250_pct=xisys_pct,
-            sigma_xisys_over_xip_83_250_pct=xisys_sig_pct,
-        ),
+        summary,
+        metrics,
         time.perf_counter() - t0,
         peak_rss_mb(),
         warn,
@@ -1223,12 +1076,13 @@ def _fine_xi_split_slop(gal_cat, edges_int: np.ndarray, *, use_jk: bool, threads
     import treecorr
 
     nb, k = len(edges_int) - 1, int(np.argmin(np.abs(edges_int - 12.0)))
-    kw = dict(
-        sep_units="arcmin",
-        num_threads=int(threads),
-        var_method="jackknife" if use_jk else "shot",
-        **({"cross_patch_weight": "match"} if use_jk else {}),
-    )
+    kw: dict[str, Any] = {
+        "sep_units": "arcmin",
+        "num_threads": int(threads),
+        "var_method": "jackknife" if use_jk else "shot",
+    }
+    if use_jk:
+        kw["cross_patch_weight"] = "match"
     if 0 < k < nb:
         lo = treecorr.GGCorrelation(
             min_sep=float(edges_int[0]),
@@ -1288,14 +1142,10 @@ def check_bmodes_config(
     )
     centers, npatch_eff = get_patch_centers(cat, cfg, shared) if use_jk else (None, 1)
     use_jk = use_jk and centers is not None
-    cov_npatch, cov_kind = (
-        (npatch_eff if use_jk else None),
-        (f"jackknife({npatch_eff})" if use_jk else "shot_noise"),
-    )
-    edges_int, rep_edges = (
-        np.geomspace(cfg.theta_min_int, cfg.theta_max_int, cfg.nbins_int + 1),
-        np.geomspace(cfg.theta_min, cfg.theta_max, cfg.nbins + 1),
-    )
+    cov_npatch = npatch_eff if use_jk else None
+    cov_kind = f"jackknife({npatch_eff})" if use_jk else "shot_noise"
+    edges_int = np.geomspace(cfg.theta_min_int, cfg.theta_max_int, cfg.nbins_int + 1)
+    rep_edges = np.geomspace(cfg.theta_min, cfg.theta_max, cfg.nbins + 1)
     th_i, xp_i, xm_i, w_i, cov_xi = _fine_xi_split_slop(
         get_gal_tc(cat, cfg, shared, patched=use_jk),
         edges_int,
@@ -1303,13 +1153,13 @@ def check_bmodes_config(
         threads=cfg.threads,
     )
     if cfg.save_sacc is not None:
-        shared.sacc_parts["xi_int"] = dict(
-            theta=th_i.copy(),
-            xip=xp_i.copy(),
-            xim=xm_i.copy(),
-            cov=cov_xi.copy(),
-            weight=w_i.copy(),
-        )
+        shared.sacc_parts["xi_int"] = {
+            "theta": th_i.copy(),
+            "xip": xp_i.copy(),
+            "xim": xm_i.copy(),
+            "cov": cov_xi.copy(),
+            "weight": w_i.copy(),
+        }
 
     eb = b_modes.calculate_pure_eb_correlation(
         th_i, xp_i, xm_i, w_i, edges_int, cov_xi, rep_edges, npatch=cov_npatch
@@ -1324,13 +1174,13 @@ def check_bmodes_config(
 
     def _peb(sl: slice):
         both = np.concatenate([np.arange(nr)[sl], np.arange(nr)[sl] + nr])
-        return dict(
-            xip_B=_safe_chi2_pte(xbp[sl], cp[sl, sl], cov_npatch),
-            xim_B=_safe_chi2_pte(xbm[sl], cm[sl, sl], cov_npatch),
-            combined=_safe_chi2_pte(
+        return {
+            "xip_B": _safe_chi2_pte(xbp[sl], cp[sl, sl], cov_npatch),
+            "xim_B": _safe_chi2_pte(xbm[sl], cm[sl, sl], cov_npatch),
+            "combined": _safe_chi2_pte(
                 np.concatenate([xbp[sl], xbm[sl]]), cb[np.ix_(both, both)], cov_npatch
             ),
-        )
+        }
 
     pure_full = _peb(slice(0, nr))
     try:
@@ -1373,43 +1223,40 @@ def check_bmodes_config(
             np.asarray(cr["Bn"], float),
             np.asarray(cr["cov"][max_m:, max_m:], float),
         )
-        ent = dict(
-            scale_cut=list(cut),
-            Bn=bn.tolist(),
-            sigma_Bn=np.sqrt(np.maximum(np.diag(cov_b), 0.0)).tolist(),
-            cov_Bn=cov_b.tolist(),
-            modes={
+        ent: dict[str, Any] = {
+            "scale_cut": list(cut),
+            "Bn": bn.tolist(),
+            "sigma_Bn": np.sqrt(np.maximum(np.diag(cov_b), 0.0)).tolist(),
+            "cov_Bn": cov_b.tolist(),
+            "modes": {
                 f"n{nm}": _safe_chi2_pte(bn[:nm], cov_b[:nm, :nm], cov_npatch)
                 for nm in sorted(set(cfg.cosebis_nmodes_all) | {int(cfg.nmodes)})
                 if nm <= max_m
             },
-        )
+        }
         if not cat.is_blinded:
-            ent.update(
-                En=np.asarray(cr["En"], float).tolist(), chi2_E=float(cr["chi2_E"])
+            ent["En"], ent["chi2_E"] = (
+                np.asarray(cr["En"], float).tolist(),
+                float(cr["chi2_E"]),
             )
         cosebis_out[f"{cut[0]:g}_{cut[1]:g}"] = ent
-    pure_out: dict[str, Any] = dict(
-        theta=eb["theta"].tolist(),
-        left_edges=eb["left_edges"].tolist(),
-        right_edges=eb["right_edges"].tolist(),
-        xip_B=xbp.tolist(),
-        xim_B=xbm.tolist(),
-        sigma_xip_B=np.sqrt(np.maximum(np.diag(cp), 0.0)).tolist(),
-        sigma_xim_B=np.sqrt(np.maximum(np.diag(cm), 0.0)).tolist(),
-        cov_xip_B=cp.tolist(),
-        cov_xim_B=cm.tolist(),
-        full_range=pure_full,
-        fiducial_cut=list(cfg.scale_cut),
-        fiducial=pure_fid,
-    )
+    pure_out: dict[str, Any] = {
+        "theta": eb["theta"].tolist(),
+        "left_edges": eb["left_edges"].tolist(),
+        "right_edges": eb["right_edges"].tolist(),
+        "xip_B": xbp.tolist(),
+        "xim_B": xbm.tolist(),
+        "sigma_xip_B": np.sqrt(np.maximum(np.diag(cp), 0.0)).tolist(),
+        "sigma_xim_B": np.sqrt(np.maximum(np.diag(cm), 0.0)).tolist(),
+        "cov_xip_B": cp.tolist(),
+        "cov_xim_B": cm.tolist(),
+        "full_range": pure_full,
+        "fiducial_cut": list(cfg.scale_cut),
+        "fiducial": pure_fid,
+    }
     if not cat.is_blinded:
-        pure_out.update(
-            xip=eb["xip"].tolist(),
-            xim=eb["xim"].tolist(),
-            xip_E=eb["xip_E"].tolist(),
-            xim_E=eb["xim_E"].tolist(),
-        )
+        for ek in ("xip", "xim", "xip_E", "xim_E"):
+            pure_out[ek] = eb[ek].tolist()
     del th_i, xp_i, xm_i, eb, cos_raw
 
     fk, full_k, nk = (
@@ -1425,18 +1272,19 @@ def check_bmodes_config(
         [pcf, pci, pure_full["combined"]["pte"], pure_fid["combined"]["pte"]],
         "Config-space B-mode",
     )
+    summary = f"pure-EB[{cfg.theta_min:g}-{cfg.theta_max:g}'] PTE={pure_full['combined']['pte']:.3f}  [{cfg.scale_cut[0]:g}-{cfg.scale_cut[1]:g}'] PTE={pure_fid['combined']['pte']:.3f}  COSEBIs(n={cfg.nmodes}) PTE={pcf:.3f}/{pci:.3f}  cov={cov_kind}"
     return TestResult(
         "bmodes_config",
         status,
-        f"pure-EB[{cfg.theta_min:g}-{cfg.theta_max:g}'] PTE={pure_full['combined']['pte']:.3f}  [{cfg.scale_cut[0]:g}-{cfg.scale_cut[1]:g}'] PTE={pure_fid['combined']['pte']:.3f}  COSEBIs(n={cfg.nmodes}) PTE={pcf:.3f}/{pci:.3f}  cov={cov_kind}",
-        dict(
-            cov_method=cov_kind,
-            npatch=cov_npatch,
-            blinded=cat.is_blinded,
-            pure_eb=pure_out,
-            cosebis=cosebis_out,
-            min_pte=min_pte,
-        ),
+        summary,
+        {
+            "cov_method": cov_kind,
+            "npatch": cov_npatch,
+            "blinded": cat.is_blinded,
+            "pure_eb": pure_out,
+            "cosebis": cosebis_out,
+            "min_pte": min_pte,
+        },
         time.perf_counter() - t0,
         peak_rss_mb(),
         warn,
@@ -1564,45 +1412,45 @@ def check_bmodes_harmonic(
             nrot if (full_cov and nrot > int(inf.sum()) + 2) else None,
         )
         iv = 1.0 / np.maximum(sig_bb[inf] ** 2, 1e-60)
-        amp_fid = dict(
-            value=float(np.sum(cl_bb[inf] * iv) / iv.sum()),
-            sigma=float(1.0 / math.sqrt(iv.sum())),
-        )
+        amp_fid = {
+            "value": float(np.sum(cl_bb[inf] * iv) / iv.sum()),
+            "sigma": float(1.0 / math.sqrt(iv.sum())),
+        }
     else:
-        s_fid, amp_fid = s_bb, dict(value=float("nan"), sigma=float("nan"))
+        s_fid, amp_fid = s_bb, {"value": float("nan"), "sigma": float("nan")}
 
     if cfg.save_sacc is not None:
-        shared.sacc_parts["cl"] = dict(
-            ell=ell_eff.copy(),
-            cl_ee=cl_ee.copy(),
-            cl_bb=cl_bb.copy(),
-            cl_eb=cl_eb.copy(),
-            cov_bb=cov_bb.copy(),
-        )
-    metrics: dict[str, Any] = dict(
-        mode=cfg.cl_mode,
-        lmax=int(b.lmax),
-        nrot=nrot,
-        cov_skies=h_n,
-        blinded=cat.is_blinded,
-        close_pair_arcsec=float(cfg.close_pair_arcsec),
-        n_close_pairs=n_close,
-        close_pair_power=close_p,
-        ell=ell_eff.tolist(),
-        ell_edges=edges.tolist(),
-        cl_bb=cl_bb.tolist(),
-        sigma_bb=sig_bb.tolist(),
-        cov_bb=cov_bb.tolist(),
-        rotation_mean_bb=rot_bb.mean(0).tolist(),
-        cl_eb=cl_eb.tolist(),
-        sigma_eb=sig_eb.tolist(),
-        cov_eb=cov_eb.tolist(),
-        rotation_mean_eb=rot_eb.mean(0).tolist(),
-        bb_full=s_bb,
-        eb_full=s_eb,
-        bb_300_1600=s_fid,
-        amp_bb_300_1600=amp_fid,
-    )
+        shared.sacc_parts["cl"] = {
+            "ell": ell_eff.copy(),
+            "cl_ee": cl_ee.copy(),
+            "cl_bb": cl_bb.copy(),
+            "cl_eb": cl_eb.copy(),
+            "cov_bb": cov_bb.copy(),
+        }
+    metrics: dict[str, Any] = {
+        "mode": cfg.cl_mode,
+        "lmax": int(b.lmax),
+        "nrot": nrot,
+        "cov_skies": h_n,
+        "blinded": cat.is_blinded,
+        "close_pair_arcsec": float(cfg.close_pair_arcsec),
+        "n_close_pairs": n_close,
+        "close_pair_power": close_p,
+        "ell": ell_eff.tolist(),
+        "ell_edges": edges.tolist(),
+        "cl_bb": cl_bb.tolist(),
+        "sigma_bb": sig_bb.tolist(),
+        "cov_bb": cov_bb.tolist(),
+        "rotation_mean_bb": rot_bb.mean(0).tolist(),
+        "cl_eb": cl_eb.tolist(),
+        "sigma_eb": sig_eb.tolist(),
+        "cov_eb": cov_eb.tolist(),
+        "rotation_mean_eb": rot_eb.mean(0).tolist(),
+        "bb_full": s_bb,
+        "eb_full": s_eb,
+        "bb_300_1600": s_fid,
+        "amp_bb_300_1600": amp_fid,
+    }
     if not cat.is_blinded:
         metrics["cl_ee"] = cl_ee.tolist()
     del cl_ee, cl_dec
@@ -1663,14 +1511,11 @@ def check_tangential_nulls(
     res_map, ptes = {}, []
 
     def _run(label, l_ra, l_dec, use_r: bool):
+        lcat = treecorr.Catalog(
+            ra=l_ra, dec=l_dec, ra_units="deg", dec_units="deg", patch_centers=centers
+        )
         m = position_shear.measure(
-            treecorr.Catalog(
-                ra=l_ra,
-                dec=l_dec,
-                ra_units="deg",
-                dec_units="deg",
-                patch_centers=centers,
-            ),
+            lcat,
             sources,
             randoms=rand_c if use_r else None,
             min_sep=float(cfg.theta_min),
@@ -1684,20 +1529,20 @@ def check_tangential_nulls(
             _safe_chi2_pte(m["xi_x"], m["covariance"][nb:, nb:], npatch_eff),
         )
         ptes.extend([st["pte"], sx["pte"]])
-        res_map[label] = dict(
-            n_centers=len(l_ra),
-            random_subtracted=bool(use_r and rand_c is not None),
-            theta=m["theta"].tolist(),
-            xi_t=m["xi_t"].tolist(),
-            xi_x=m["xi_x"].tolist(),
-            error_t=m["error_t"].tolist(),
-            error_x=m["error_x"].tolist(),
-            chi2_t=st["chi2"],
-            pte_t=st["pte"],
-            chi2_x=sx["chi2"],
-            pte_x=sx["pte"],
-            dof=nb,
-        )
+        res_map[label] = {
+            "n_centers": len(l_ra),
+            "random_subtracted": bool(use_r and rand_c is not None),
+            "theta": m["theta"].tolist(),
+            "xi_t": m["xi_t"].tolist(),
+            "xi_x": m["xi_x"].tolist(),
+            "error_t": m["error_t"].tolist(),
+            "error_x": m["error_x"].tolist(),
+            "chi2_t": st["chi2"],
+            "pte_t": st["pte"],
+            "chi2_x": sx["chi2"],
+            "pte_x": sx["pte"],
+            "dof": nb,
+        }
 
     if (
         cat.tile_id is not None
@@ -1727,7 +1572,7 @@ def check_tangential_nulls(
             f"{k}: PTE(t/x)={v['pte_t']:.3f}/{v['pte_x']:.3f}"
             for k, v in res_map.items()
         ),
-        dict(npatch=npatch_eff, centers=res_map, min_pte=min_pte),
+        {"npatch": npatch_eff, "centers": res_map, "min_pte": min_pte},
         time.perf_counter() - t0,
         peak_rss_mb(),
         warn,
@@ -1753,26 +1598,24 @@ def check_nulls_3x2pt(
             hp.read_map(path, verbose=False), cat.ra, cat.dec
         )
         if np.count_nonzero(ok := np.isfinite(vals)) < 100:
-            mres[name] = dict(valid=False, n_valid=int(np.count_nonzero(ok)))
+            mres[name] = {"valid": False, "n_valid": int(np.count_nonzero(ok))}
             continue
         decile = np.searchsorted(
             null_tests_3x2pt._parts(vals[ok], cat.w[ok], 10), vals[ok]
         )
-        pts = [
-            (
-                _jk_mean(cat.e1[ok][md], cat.w[ok][md], blocks[ok][md]),
-                _jk_mean(cat.e2[ok][md], cat.w[ok][md], blocks[ok][md]),
-            )
-            if np.count_nonzero(md := decile == d) >= 10
-            else ((float("nan"), float("nan")), (float("nan"), float("nan")))
-            for d in range(10)
-        ]
-        e1m, s1m, e2m, s2m = (
-            [p[0][0] for p in pts],
-            [p[0][1] for p in pts],
-            [p[1][0] for p in pts],
-            [p[1][1] for p in pts],
-        )
+        e1m, s1m, e2m, s2m = [], [], [], []
+        for d in range(10):
+            if np.count_nonzero(md := decile == d) >= 10:
+                (v1, e1s), (v2, e2s) = (
+                    _jk_mean(cat.e1[ok][md], cat.w[ok][md], blocks[ok][md]),
+                    _jk_mean(cat.e2[ok][md], cat.w[ok][md], blocks[ok][md]),
+                )
+            else:
+                v1 = e1s = v2 = e2s = float("nan")
+            e1m.append(v1)
+            s1m.append(e1s)
+            e2m.append(v2)
+            s2m.append(e2s)
         zs, x = [], np.arange(10, dtype=float)
         for arr, err in (
             (np.asarray(e1m), np.asarray(s1m)),
@@ -1791,20 +1634,20 @@ def check_nulls_3x2pt(
                 )
         zm = max(zs, default=0.0)
         max_z = max(max_z, zm)
-        mres[name] = dict(
-            valid=True,
-            n_valid=int(np.count_nonzero(ok)),
-            mean_e1=e1m,
-            sigma_e1=s1m,
-            mean_e2=e2m,
-            sigma_e2=s2m,
-            max_slope_sigma=zm,
-        )
+        mres[name] = {
+            "valid": True,
+            "n_valid": int(np.count_nonzero(ok)),
+            "mean_e1": e1m,
+            "sigma_e1": s1m,
+            "mean_e2": e2m,
+            "sigma_e2": s2m,
+            "max_slope_sigma": zm,
+        }
     return TestResult(
         "nulls_3x2pt",
         "warn" if max_z > 3.5 else "pass",
         f"{len(mres)} survey-property map(s) checked (max slope={max_z:.1f}sigma)",
-        dict(maps=mres, max_slope_sigma=max_z),
+        {"maps": mres, "max_slope_sigma": max_z},
         time.perf_counter() - t0,
         peak_rss_mb(),
     )

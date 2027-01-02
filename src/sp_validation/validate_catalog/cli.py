@@ -146,7 +146,6 @@ def _add_validation_args(p: argparse.ArgumentParser) -> None:
     for flag, kw in (
         ("--npatch", dict(type=int, default=100)),
         ("--bmodes-cov", dict(choices=("auto", "jackknife", "shot"), default="auto")),
-        ("--psf-cov", dict(choices=("auto", "th", "jk"), default="auto")),
         ("--theta-min", dict(type=float, default=1.0)),
         ("--theta-max", dict(type=float, default=250.0)),
         ("--nbins", dict(type=int, default=20)),

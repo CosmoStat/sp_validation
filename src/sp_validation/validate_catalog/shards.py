@@ -1,10 +1,4 @@
-"""Tile/shard extraction (``spv-check tiles``) and cached aggregation (``spv-check page``).
-
-Absorbs the Shapes ``extract.py`` / ``analyze.py`` workflow using live
-``sp_validation.sample.pipeline`` and ``sp_validation.response`` via
-:mod:`sp_validation.validate_catalog.primitives`. Caches are keyed strictly by
-:func:`primitives.selection_fingerprint`, never by git commit SHA.
-"""
+"""Tile/shard extraction (``spv-check tiles``) and cached aggregation (``spv-check page``)."""
 
 from __future__ import annotations
 
@@ -94,19 +88,12 @@ _FORK_CTX: dict[str, Any] = {}
 def abs_gal_b(ra_deg: np.ndarray, dec_deg: np.ndarray) -> np.ndarray:
     ra, dec = np.radians(ra_deg), np.radians(dec_deg)
     cd = np.cos(dec)
-    return np.abs(
-        np.degrees(
-            np.arcsin(
-                np.clip(
-                    _GAL_Z[0] * cd * np.cos(ra)
-                    + _GAL_Z[1] * cd * np.sin(ra)
-                    + _GAL_Z[2] * np.sin(dec),
-                    -1.0,
-                    1.0,
-                )
-            )
-        )
+    sin_b = (
+        _GAL_Z[0] * cd * np.cos(ra)
+        + _GAL_Z[1] * cd * np.sin(ra)
+        + _GAL_Z[2] * np.sin(dec)
     )
+    return np.abs(np.degrees(np.arcsin(np.clip(sin_b, -1.0, 1.0))))
 
 
 def read_tile_list(path: str | None) -> set[str] | None:
@@ -126,17 +113,12 @@ def discover_shards(
 ) -> list[tuple[str, float, list[tuple[str, str]]]]:
     if run_path.is_file():
         tid = run_path.stem.replace("final_cat-", "")
-        return (
-            []
-            if (tile_filter is not None and tid not in tile_filter)
-            else [
-                (
-                    "single_tile",
-                    float(os.stat(run_path).st_mtime),
-                    [(tid, str(run_path))],
-                )
-            ]
-        )
+        if tile_filter is not None and tid not in tile_filter:
+            return []
+        return [
+            ("single_tile", float(os.stat(run_path).st_mtime), [(tid, str(run_path))])
+        ]
+
     shards: list[tuple[str, float, list[tuple[str, str]]]] = []
     if (looks := run_path / "looks").is_dir():
         for e in sorted(os.scandir(looks), key=lambda x: x.name):
@@ -144,52 +126,53 @@ def discover_shards(
                 e.name.startswith("shard_") and e.name.endswith(".json") and e.is_file()
             ):
                 continue
-            try:
-                d = json.loads(Path(e.path).read_text())
-            except Exception:
-                continue
+            d = json.loads(Path(e.path).read_text())
             sh = str(d.get("shard", e.name[:-5]))
             sdir = sh if sh.startswith("shard_") else f"shard_{int(sh):05d}"
-            items = sorted(
-                (str(t["tile"]), str(p))
-                for t in d.get("tiles", [])
-                if (tile_filter is None or str(t["tile"]) in tile_filter)
-                and (
-                    p := run_path
+            items = []
+            for t in d.get("tiles", []):
+                tid = str(t["tile"])
+                if tile_filter is not None and tid not in tile_filter:
+                    continue
+                p = (
+                    run_path
                     / sdir
                     / "products"
                     / "tiles"
-                    / str(t["tile"])[:2]
-                    / str(t["tile"])
-                    / f"final_cat-{t['tile']}.hdf5"
-                ).is_file()
-            )
+                    / tid[:2]
+                    / tid
+                    / f"final_cat-{tid}.hdf5"
+                )
+                if p.is_file():
+                    items.append((tid, str(p)))
             if items:
-                shards.append((sdir, float(e.stat().st_mtime), items))
+                shards.append((sdir, float(e.stat().st_mtime), sorted(items)))
         if shards:
             return shards
+
     if complete := sorted(glob.glob(str(run_path / "shard_*" / "COMPLETE.json"))):
         for cf in complete:
             sdir = Path(cf).parent
-            items = []
-            for p in sorted(
-                glob.glob(str(sdir / "products/tiles/*/*/final_cat-*.hdf5"))
-            ):
-                tid = Path(p).stem.replace("final_cat-", "")
-                if tile_filter is None or tid in tile_filter:
-                    items.append((tid, p))
+            items = [
+                (tid, p)
+                for p in sorted(
+                    glob.glob(str(sdir / "products/tiles/*/*/final_cat-*.hdf5"))
+                )
+                for tid in (Path(p).stem.replace("final_cat-", ""),)
+                if tile_filter is None or tid in tile_filter
+            ]
             if items:
                 shards.append((sdir.name, float(os.stat(cf).st_mtime), items))
         return shards
+
     paths = sorted(glob.glob(str(run_path / "final_cat-*.hdf5"))) or sorted(
         glob.glob(str(run_path / "**" / "final_cat-*.hdf5"), recursive=True)
     )
-    all_it = []
-    for p in paths:
-        tid = Path(p).stem.replace("final_cat-", "")
-        if tile_filter is None or tid in tile_filter:
-            all_it.append((tid, p, float(os.stat(p).st_mtime)))
-    all_it.sort()
+    all_it = sorted(
+        (Path(p).stem.replace("final_cat-", ""), p, float(os.stat(p).st_mtime))
+        for p in paths
+        if tile_filter is None or Path(p).stem.replace("final_cat-", "") in tile_filter
+    )
     return [
         (
             f"chunk_{i // 16:05d}",
@@ -330,27 +313,35 @@ def _extract_shard_worker(args: tuple[Any, ...]) -> tuple[str, int, bool]:
                 sn[ib, 1] += np.bincount(grp, wr * br["g2_ns"], minlength=n_grp)
 
             in_r = sl < 5
-            accumulate_slice_branch(
-                slices["size_catalog"],
-                ib,
-                np.clip(np.digitize(br["size"], SIZE_EDGES) - 1, 0, 4),
-                in_r,
-                wr,
-                g1r,
-                g2r,
+            fwhm = FWHM_SCALE * np.sqrt(np.maximum(br["psf_area"], 0.0))
+            slice_inputs = (
+                ("size_catalog", br["size"], SIZE_EDGES, in_r),
+                ("psf_fwhm", fwhm, PSF_FWHM_EDGES, in_r),
+                (
+                    "mag_r",
+                    np.nan_to_num(br["r_mag"], nan=98.0),
+                    MAG_EDGES,
+                    np.ones(len(wr), bool),
+                ),
+                ("g_share", np.nan_to_num(br["g_share"]), GSHARE_EDGES, in_r),
+                ("abs_gal_b", abs_gal_b(br["ra"], br["dec"]), GALB_EDGES, in_r),
             )
+            for sk, vals, edges, msk in slice_inputs:
+                bidx = np.clip(np.digitize(vals, edges) - 1, 0, len(edges) - 2)
+                accumulate_slice_branch(slices[sk], ib, bidx, msk, wr, g1r, g2r)
             size_r, snr_r = rounded_size_snr(br["size"], br["snr"], g1r, g2r)
-            if np.any(
-                m_rnd := in_r
+            m_rnd = (
+                in_r
                 & np.isfinite(size_r)
                 & np.isfinite(snr_r)
                 & (snr_r > 10.0)
                 & (size_r > 0.2)
                 & (size_r < 9.0)
-            ):
+            )
+            if np.any(m_rnd):
                 w_rnd = np.zeros_like(wr)
                 ws = response.weights(
-                    wt.fixed, dict(snr=snr_r[m_rnd], size=size_r[m_rnd])
+                    wt.fixed, {"snr": snr_r[m_rnd], "size": size_r[m_rnd]}
                 )
                 w_rnd[m_rnd] = np.where(np.isfinite(ws) & (ws > 0), ws, 0.0)
                 ok_r = m_rnd & (w_rnd > 0)
@@ -372,58 +363,6 @@ def _extract_shard_worker(args: tuple[Any, ...]) -> tuple[str, int, bool]:
                     g1r,
                     g2r,
                 )
-            accumulate_slice_branch(
-                slices["psf_fwhm"],
-                ib,
-                np.clip(
-                    np.digitize(
-                        FWHM_SCALE * np.sqrt(np.maximum(br["psf_area"], 0.0)),
-                        PSF_FWHM_EDGES,
-                    )
-                    - 1,
-                    0,
-                    3,
-                ),
-                in_r,
-                wr,
-                g1r,
-                g2r,
-            )
-            accumulate_slice_branch(
-                slices["mag_r"],
-                ib,
-                np.where(
-                    np.isfinite(br["r_mag"]),
-                    np.clip(np.digitize(br["r_mag"], MAG_EDGES) - 1, 0, 4),
-                    4,
-                ),
-                np.ones(len(wr), bool),
-                wr,
-                g1r,
-                g2r,
-            )
-            accumulate_slice_branch(
-                slices["g_share"],
-                ib,
-                np.clip(
-                    np.digitize(np.nan_to_num(br["g_share"]), GSHARE_EDGES) - 1, 0, 3
-                ),
-                in_r,
-                wr,
-                g1r,
-                g2r,
-            )
-            accumulate_slice_branch(
-                slices["abs_gal_b"],
-                ib,
-                np.clip(
-                    np.digitize(abs_gal_b(br["ra"], br["dec"]), GALB_EDGES) - 1, 0, 3
-                ),
-                in_r,
-                wr,
-                g1r,
-                g2r,
-            )
 
             px = hp.ang2pix(
                 NSIDE_HI, br["ra"], br["dec"], nest=True, lonlat=True
@@ -458,12 +397,8 @@ def _extract_shard_worker(args: tuple[Any, ...]) -> tuple[str, int, bool]:
                 gal_c["tile_idx"].append(np.full(len(idx), local_i, np.int16))
             else:
                 pw_l.append(np.zeros(len(wr)))
-                pq_l.append(
-                    (1.0 if ib in (1, 3) else -1.0)
-                    * wr
-                    * (g1r if ib in (1, 2) else g2r)
-                    * inv_4h
-                )
+                sgn = 1.0 if ib in (1, 3) else -1.0
+                pq_l.append(sgn * wr * (g1r if ib in (1, 2) else g2r) * inv_4h)
 
         tnames.append(tid)
         tra.append(t_ra_m)
@@ -491,27 +426,27 @@ def _extract_shard_worker(args: tuple[Any, ...]) -> tuple[str, int, bool]:
             np.empty(0, np.float32),
         )
 
-    packed: dict[str, Any] = dict(
-        shard=np.array(sname),
-        shard_mtime=np.float64(smtime),
-        r_limit=np.float64(r_limit),
-        tile=np.array(tnames),
-        tile_ra=np.array(tra, float),
-        tile_dec=np.array(tdec, float),
-        sums_count=np.stack(sc_l),
-        sums_weight=np.stack(sw_l),
-        sums_ns_e=np.stack(sn_l),
-        sums_own_e=np.stack(so_l),
-        moments=np.stack(mom_l),
-        pix_key=uk,
-        pix_w=pw_u,
-        pix_q=pq_u,
-        **{f"sl_{k}": np.stack(sl_l[k]) for k in SLICE_LABELS},
-        **{
-            f"gal_{k}": (np.concatenate(v) if v else np.empty(0, np.float32))
-            for k, v in gal_c.items()
-        },
-    )
+    packed: dict[str, Any] = {
+        "shard": np.array(sname),
+        "shard_mtime": np.float64(smtime),
+        "r_limit": np.float64(r_limit),
+        "tile": np.array(tnames),
+        "tile_ra": np.array(tra, float),
+        "tile_dec": np.array(tdec, float),
+        "sums_count": np.stack(sc_l),
+        "sums_weight": np.stack(sw_l),
+        "sums_ns_e": np.stack(sn_l),
+        "sums_own_e": np.stack(so_l),
+        "moments": np.stack(mom_l),
+        "pix_key": uk,
+        "pix_w": pw_u,
+        "pix_q": pq_u,
+    }
+    for k in SLICE_LABELS:
+        packed[f"sl_{k}"] = np.stack(sl_l[k])
+    for k, v in gal_c.items():
+        packed[f"gal_{k}"] = np.concatenate(v) if v else np.empty(0, np.float32)
+
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = cache_path.with_name(f".{cache_path.name}.{os.getpid()}.tmp.npz")
     np.savez(tmp, **packed)
@@ -555,15 +490,12 @@ def extract_tiles(
         )
         for sn, mt, it in shards
     ]
-    # Check fast-path cache hits before loading the 645 MB star-light map.
-    all_cached = all(
-        (
-            Path(w[3]).is_file()
-            and _shard_cache_valid(Path(w[3]), [t for t, _ in w[2]], w[1], w[6])
-        )
+
+    if all(
+        Path(w[3]).is_file()
+        and _shard_cache_valid(Path(w[3]), [t for t, _ in w[2]], w[1], w[6])
         for w in work
-    )
-    if all_cached:
+    ):
         done = [(w[0], len(w[2]), True) for w in work]
     else:
         spec = _load_metacal_spec(selection_config, star_light)
@@ -585,28 +517,24 @@ def extract_tiles(
                 done = [_extract_shard_worker(w) for w in work]
         finally:
             _FORK_CTX.clear()
-    (cache_root / "cache_meta.json").write_text(
-        json.dumps(
-            dict(
-                run_dir=str(run_path),
-                selection_fingerprint=sel_hash,
-                r_limit=float(r_limit),
-                selection_config=selection_config,
-                star_light=star_light,
-                updated_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-            ),
-            indent=2,
-        )
-        + "\n"
-    )
-    return dict(
-        selection_fingerprint=sel_hash,
-        cache_dir=str(cache_root),
-        n_shards=len(done),
-        n_tiles=sum(n for _, n, _ in done),
-        n_cached=sum(1 for _, _, c in done if c),
-        n_extracted=sum(1 for _, _, c in done if not c),
-    )
+
+    meta = {
+        "run_dir": str(run_path),
+        "selection_fingerprint": sel_hash,
+        "r_limit": float(r_limit),
+        "selection_config": selection_config,
+        "star_light": star_light,
+        "updated_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    (cache_root / "cache_meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    return {
+        "selection_fingerprint": sel_hash,
+        "cache_dir": str(cache_root),
+        "n_shards": len(done),
+        "n_tiles": sum(n for _, n, _ in done),
+        "n_cached": sum(1 for _, _, c in done if c),
+        "n_extracted": sum(1 for _, _, c in done if not c),
+    }
 
 
 def is_shard_cache_dir(path: Path) -> bool:
@@ -648,12 +576,12 @@ def _exact_moments_stats(
                 - 2.0 * a[1] * sg2
                 + float(cv @ cv) * w2
             )
-    return dict(
-        count=int(round(float(mc[:, 0].sum()))),
-        area_deg2=float(area_deg2),
-        n_eff=float(sw * sw / max(area_deg2 * 3600.0 * sw2, 1e-30)),
-        sigma_e=float(np.sqrt(max(sw2_e2, 0.0) / max(2.0 * sw2, 1e-30))),
-    )
+    return {
+        "count": int(round(float(mc[:, 0].sum()))),
+        "area_deg2": float(area_deg2),
+        "n_eff": float(sw * sw / max(area_deg2 * 3600.0 * sw2, 1e-30)),
+        "sigma_e": float(np.sqrt(max(sw2_e2, 0.0) / max(2.0 * sw2, 1e-30))),
+    }
 
 
 def aggregate_cached_shards(
@@ -671,11 +599,9 @@ def aggregate_cached_shards(
         if (cache_root / "cache_meta.json").is_file()
         else {}
     )
-    sel_cfg, sl_path, r_lim_c = (
-        selection_config or meta.get("selection_config"),
-        star_light or meta.get("star_light"),
-        float(meta.get("r_limit", 24.5)),
-    )
+    sel_cfg = selection_config or meta.get("selection_config")
+    sl_path = star_light or meta.get("star_light")
+    r_lim_c = float(meta.get("r_limit", 24.5))
     use_r_cut = True if r_limit is None else (0.0 < float(r_limit) < 90.0)
     _, wt, psf_e, g_e, n_cells, _ = _load_metacal_spec(sel_cfg, sl_path)
 
@@ -753,33 +679,32 @@ def aggregate_cached_shards(
             return None
         est = response.estimate(s_obj, _UNIT_TABLE, estimator=wt.estimator)
         rec = response.record(est, wt.scheme)
-        rec.update(
-            count=int(est["counts"]["ns"]),
-            weight=float(est["weight_sums"]["ns"]),
-            cells=response.cell_responses(
-                s_obj,
-                _UNIT_TABLE,
-                psf_e,
-                estimator=wt.estimator,
-                g_share_edges=g_e or None,
-                min_share=sample_pipeline.MIN_STEP_SHARE,
-                apply_cells=apply_cells,
-            ),
+        rec["count"], rec["weight"] = (
+            int(est["counts"]["ns"]),
+            float(est["weight_sums"]["ns"]),
+        )
+        rec["cells"] = response.cell_responses(
+            s_obj,
+            _UNIT_TABLE,
+            psf_e,
+            estimator=wt.estimator,
+            g_share_edges=g_e or None,
+            min_share=sample_pipeline.MIN_STEP_SHARE,
+            apply_cells=apply_cells,
         )
         return rec
 
     rec_3x2, rec_rel = _fit(slice(0, 5)), _fit(slice(0, N_SLOTS))
     primary = rec_3x2 if (use_r_cut and rec_3x2 is not None) else rec_rel
     assert primary is not None
+    samples = {"3x2pt": rec_3x2, "released": rec_rel} | {
+        f"bin{b + 1}": _fit(b + 1) for b in range(4)
+    }
     primary.update(
         n_tiles=n_tiles,
         apply_cells=apply_cells,
         sample=f"r<{r_lim_c:g}" if use_r_cut else "released",
-        samples={
-            "3x2pt": rec_3x2,
-            "released": rec_rel,
-            **{f"bin{b + 1}": _fit(b + 1) for b in range(4)},
-        },
+        samples=samples,
     )
 
     r_inv, c_cells, r_scalar = cell_calibration_lookup(primary, n_cells)
@@ -791,16 +716,11 @@ def aggregate_cached_shards(
         np.concatenate(gal_buf["slot"]).astype(np.int8),
     )
     ri, cc = r_inv[ce], c_cells[ce]
-    e1, e2 = (
-        ri[:, 0, 0] * g1 + ri[:, 0, 1] * g2 - cc[:, 0],
-        ri[:, 1, 0] * g1 + ri[:, 1, 1] * g2 - cc[:, 1],
-    )
+    e1 = ri[:, 0, 0] * g1 + ri[:, 0, 1] * g2 - cc[:, 0]
+    e2 = ri[:, 1, 0] * g1 + ri[:, 1, 1] * g2 - cc[:, 1]
 
-    t_ra, t_dec, t_pix = (
-        np.concatenate(tra_l),
-        np.concatenate(tdec_l),
-        np.zeros(n_tiles, np.int64),
-    )
+    t_ra, t_dec = np.concatenate(tra_l), np.concatenate(tdec_l)
+    t_pix = np.zeros(n_tiles, np.int64)
     if np.any(ok_p := np.isfinite(t_ra) & np.isfinite(t_dec)):
         t_pix[ok_p] = hp.ang2pix(16, t_ra[ok_p], t_dec[ok_p], lonlat=True)
     _, t_blk = np.unique(t_pix, return_inverse=True)
@@ -819,20 +739,13 @@ def aggregate_cached_shards(
     )
     with np.errstate(divide="ignore", invalid="ignore"):
         r_pred = (sw_t[:, 0] @ r_scalar) / np.maximum(sw_t[:, 0].sum(1), 1e-30)
-        r_obs = (
-            0.5
-            * (
-                (
-                    so_t[:, 1, 0].sum(1) / np.maximum(sw_t[:, 1].sum(1), 1e-30)
-                    - so_t[:, 2, 0].sum(1) / np.maximum(sw_t[:, 2].sum(1), 1e-30)
-                )
-                + (
-                    so_t[:, 3, 1].sum(1) / np.maximum(sw_t[:, 3].sum(1), 1e-30)
-                    - so_t[:, 4, 1].sum(1) / np.maximum(sw_t[:, 4].sum(1), 1e-30)
-                )
-            )
-            / (2.0 * wt.step)
-        )
+        d1 = so_t[:, 1, 0].sum(1) / np.maximum(sw_t[:, 1].sum(1), 1e-30) - so_t[
+            :, 2, 0
+        ].sum(1) / np.maximum(sw_t[:, 2].sum(1), 1e-30)
+        d2 = so_t[:, 3, 1].sum(1) / np.maximum(sw_t[:, 3].sum(1), 1e-30) - so_t[
+            :, 4, 1
+        ].sum(1) / np.maximum(sw_t[:, 4].sum(1), 1e-30)
+        r_obs = 0.5 * (d1 + d2) / (2.0 * wt.step)
     area_pri = float(
         len(np.unique(hp.ang2pix(NSIDE_HI, ra, dec, nest=True, lonlat=True)))
         * hp.nside2pixarea(NSIDE_HI, degrees=True)
@@ -869,55 +782,56 @@ def aggregate_cached_shards(
             mcal[:, :, 2] = np.bincount(
                 ih, aq[kp] / r_glob, minlength=len(up) * 2
             ).reshape(-1, 2)
-            raw_mcal = dict(upix=up, mcal=mcal, nside=NSIDE_HI)
+            raw_mcal = {"upix": up, "mcal": mcal, "nside": NSIDE_HI}
 
     def _opt(key, dt=np.float64):
         arr = np.concatenate(gal_buf[key]).astype(dt)
         return arr if (dt is bool or np.any(np.isfinite(arr))) else None
 
-    return dict(
-        ra=ra,
-        dec=dec,
-        e1=e1,
-        e2=e2,
-        w=w,
-        bin_id=np.where((sl >= 1) & (sl <= 4), sl - 1, -1).astype(np.int8),
-        tile_id=np.concatenate(gal_buf["tile_id"]),
-        cell=ce,
-        **{
-            k: _opt(k)
-            for k in (
-                "e1_psf",
-                "e2_psf",
-                "e1_psf_g",
-                "e2_psf_g",
-                "e1_psf_z",
-                "e2_psf_z",
-                "t_psf",
-                "size_ratio",
-                "snr",
-                "mag_r",
-                "g_share",
-                "n_epoch",
-            )
-        },
-        z_fitted=_opt("z_fitted", bool),
-        gaia_star=_opt("gaia_star", bool),
-        calibration_record=primary,
-        weight_column=f"w_{wt.scheme}",
-        selection_fingerprint=meta.get("selection_fingerprint")
+    out = {
+        "ra": ra,
+        "dec": dec,
+        "e1": e1,
+        "e2": e2,
+        "w": w,
+        "bin_id": np.where((sl >= 1) & (sl <= 4), sl - 1, -1).astype(np.int8),
+        "tile_id": np.concatenate(gal_buf["tile_id"]),
+        "cell": ce,
+        "z_fitted": _opt("z_fitted", bool),
+        "gaia_star": _opt("gaia_star", bool),
+        "calibration_record": primary,
+        "weight_column": f"w_{wt.scheme}",
+        "selection_fingerprint": meta.get("selection_fingerprint")
         or selection_fingerprint(sel_cfg, star_light=sl_path, r_limit=r_lim_c),
-        cache_stats=dict(
-            cache_dir=str(cache_root), n_shards=len(npz_files), n_tiles=n_tiles
-        ),
-        joint_slices=joint_slices,
-        raw_mcal_pixels=raw_mcal,
-        r_cut_applied=use_r_cut,
-        tile_response_table=dict(
-            tiles=np.array(all_tiles),
-            count=sc_t[:, 0].sum(1),
-            r_obs=r_obs,
-            r_pred=r_pred,
-            res32=(r_obs - r_pred) / np.maximum(r_pred, 1e-12),
-        ),
-    )
+        "cache_stats": {
+            "cache_dir": str(cache_root),
+            "n_shards": len(npz_files),
+            "n_tiles": n_tiles,
+        },
+        "joint_slices": joint_slices,
+        "raw_mcal_pixels": raw_mcal,
+        "r_cut_applied": use_r_cut,
+        "tile_response_table": {
+            "tiles": np.array(all_tiles),
+            "count": sc_t[:, 0].sum(1),
+            "r_obs": r_obs,
+            "r_pred": r_pred,
+            "res32": (r_obs - r_pred) / np.maximum(r_pred, 1e-12),
+        },
+    }
+    for k in (
+        "e1_psf",
+        "e2_psf",
+        "e1_psf_g",
+        "e2_psf_g",
+        "e1_psf_z",
+        "e2_psf_z",
+        "t_psf",
+        "size_ratio",
+        "snr",
+        "mag_r",
+        "g_share",
+        "n_epoch",
+    ):
+        out[k] = _opt(k)
+    return out
