@@ -14,6 +14,7 @@ import pytest
 from sp_validation import response
 from sp_validation.cosmo_val.core import CosmologyValidation
 from sp_validation.response import BRANCHES, accumulate, estimate, record
+from sp_validation.survey_record import select_full_sample
 from sp_validation.tests.test_response import CUTS, SHIFT, rows_from
 
 
@@ -128,6 +129,17 @@ def test_whole_sample_is_the_released_shear_centred(release):
     e = np.array([catalogue["e1"], catalogue["e2"]])
     g = cv._calibrated_g("SP", catalogue)
     np.testing.assert_allclose(g, e - e.mean(axis=1)[:, None], atol=1e-15)
+
+
+def test_union_of_bins_has_the_tomographic_shear(release):
+    cv, catalogue, sign, tomo_bin = release
+    tomographic = cv._calibrated_g("SP", catalogue, tomography=True)
+    cv.cc["SP"]["cov_th"] = {"tomo": {"mask": "tomo.fits"}}
+    cv.cc["SP"] = select_full_sample(cv.cc["SP"], "union_of_bins")
+    g = cv._calibrated_g("SP", catalogue)
+    np.testing.assert_array_equal(g, tomographic)
+    np.testing.assert_allclose(recovered(g, sign), G_IN, rtol=1e-9)
+    assert cv.cc["SP"]["mask"] == "tomo.fits"
 
 
 def test_xi_measures_each_bins_own_shear(release):
