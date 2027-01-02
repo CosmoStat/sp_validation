@@ -70,19 +70,27 @@ def _check_estimator(estimator):
 # Columns and selection
 
 
-def joint_psf(rows, branch="ns", *, selection=None):
-    """Joint-fit PSF area (2 sigma^2, arcsec^2), g-band S/N^2 share, and z-fit flag.
+def joint_psf(rows, branch="ns", *, selection=None, weighting="snr2"):
+    """Joint-fit PSF area (2 sigma^2, arcsec^2), g-band weight share, and z-fit flag.
 
-    Computes the inverse-area mean ``1/A = sum(s_b^2 / T_PSF_RECONV_b) / sum(s_b^2)``
-    over the fitted bands among r, g and z on ``branch``, with
-    ``s_b = NGMIX_SNR_{R,G,Z}_<TYPE>`` (non-finite S/N or non-positive/non-finite
-    PSF area counts as not fitted). Equals ``NGMIX_T_PSF_RECONV_<TYPE>`` exactly
-    where only r is fitted or the multi-band columns are absent.
+    Computes the inverse-area mean ``1/A = sum(w_b / T_PSF_RECONV_b) / sum(w_b)``
+    over the fitted bands among r, g and z on ``branch``.
+
+    ``weighting`` selects the band weights ``w_b``:
+    - ``"snr2"`` (default): ``w_b = NGMIX_SNR_{R,G,Z}_<TYPE>^2`` on ``branch``.
+    - ``"ivar"``: shear-free ``w_b = NGMIX_IVAR_{R,G,Z}`` (band inverse variance,
+      independent of metacal shear branch, eliminating the sheared-branch
+      ``s_b^2`` selection-response coupling).
+
+    Equals ``NGMIX_T_PSF_RECONV_<TYPE>`` exactly where only r is fitted or the
+    multi-band columns are absent.
 
     Returns ``(area, g_share, z_fitted)``: float64 joint PSF area, float64 share
-    of g in ``sum(s_b^2)`` (0 where g is not fitted), and bool flag for whether z
+    of g in ``sum(w_b)`` (0 where g is not fitted), and bool flag for whether z
     is fitted on ``branch``.
     """
+    if weighting not in ("snr2", "ivar"):
+        raise ValueError(f"weighting must be 'snr2' or 'ivar', got {weighting!r}")
     suffix = SUFFIX[branch]
     names = rows.dtype.names if hasattr(rows, "dtype") else rows
 
@@ -91,6 +99,45 @@ def joint_psf(rows, branch="ns", *, selection=None):
         return arr if selection is None else arr[selection]
 
     t_r = np.asarray(get(f"NGMIX_T_PSF_RECONV_{suffix}"), dtype=float)
+    if weighting == "ivar":
+        has_g = "NGMIX_T_PSF_RECONV_G" in names and "NGMIX_IVAR_G" in names
+        has_z = "NGMIX_T_PSF_RECONV_Z" in names and "NGMIX_IVAR_Z" in names
+        if not has_g and not has_z:
+            return (
+                t_r,
+                np.zeros(len(t_r), dtype=float),
+                np.zeros(len(t_r), dtype=bool),
+            )
+        if "NGMIX_IVAR_R" in names:
+            iv_r = np.asarray(get("NGMIX_IVAR_R"), dtype=float)
+            w_r = np.where(np.isfinite(iv_r) & (iv_r > 0) & np.isfinite(t_r) & (t_r > 0), iv_r, 0.0)
+        else:
+            w_r = np.zeros(len(t_r), dtype=float)
+        if has_g:
+            t_g = np.asarray(get("NGMIX_T_PSF_RECONV_G"), dtype=float)
+            iv_g = np.asarray(get("NGMIX_IVAR_G"), dtype=float)
+            w_g = np.where(np.isfinite(iv_g) & (iv_g > 0) & np.isfinite(t_g) & (t_g > 0), iv_g, 0.0)
+        else:
+            t_g = np.ones_like(t_r)
+            w_g = np.zeros(len(t_r), dtype=float)
+        if has_z:
+            t_z = np.asarray(get("NGMIX_T_PSF_RECONV_Z"), dtype=float)
+            iv_z = np.asarray(get("NGMIX_IVAR_Z"), dtype=float)
+            w_z = np.where(np.isfinite(iv_z) & (iv_z > 0) & np.isfinite(t_z) & (t_z > 0), iv_z, 0.0)
+        else:
+            t_z = np.ones_like(t_r)
+            w_z = np.zeros(len(t_r), dtype=float)
+        w_tot = w_r + w_g + w_z
+        only_r = ((w_g == 0) & (w_z == 0)) | (w_tot <= 0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inv_sum = (
+                np.where(w_r > 0, w_r / np.where(w_r > 0, t_r, 1.0), 0.0)
+                + np.where(w_g > 0, w_g / np.where(w_g > 0, t_g, 1.0), 0.0)
+                + np.where(w_z > 0, w_z / np.where(w_z > 0, t_z, 1.0), 0.0)
+            )
+            area = np.where(only_r, t_r, w_tot / np.where(only_r, 1.0, inv_sum))
+            g_share = np.divide(w_g, w_tot, out=np.zeros_like(t_r), where=w_g > 0)
+        return area, g_share, w_z > 0
     has_g = "NGMIX_T_PSF_RECONV_G" in names and f"NGMIX_SNR_G_{suffix}" in names
     has_z = "NGMIX_T_PSF_RECONV_Z" in names and f"NGMIX_SNR_Z_{suffix}" in names
     for band, present in (("G", has_g), ("Z", has_z)):
