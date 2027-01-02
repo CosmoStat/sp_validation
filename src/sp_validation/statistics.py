@@ -53,43 +53,6 @@ def jackknife_patch_centers(cat, npatch, seed=0, init="tree"):
     return centers
 
 
-def jackknif_weighted_average2(
-    data,
-    weights,
-    remove_size=0.1,
-    n_realization=100,
-):
-    """Add docstring.
-
-    ...
-
-    """
-    samp_size = len(data)
-    keep_size_pc = 1 - remove_size
-
-    if keep_size_pc < 0:
-        raise ValueError("remove size should be in [0, 1]")
-
-    subsamp_size = int(samp_size * keep_size_pc)
-
-    all_ind = np.arange(samp_size)
-
-    all_est = []
-    for i in range(n_realization):
-        sub_data_ind = np.random.choice(all_ind, subsamp_size)
-
-        if sum(data[sub_data_ind]) == 0:
-            all_est.append(np.nan)
-        else:
-            all_est.append(
-                np.average(data[sub_data_ind], weights=weights[sub_data_ind])
-            )
-
-    all_est = np.array(all_est)
-
-    return np.mean(all_est), np.std(all_est)
-
-
 def corr_from_cov(cov):
     """Correlation matrix from a covariance matrix.
 

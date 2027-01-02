@@ -10,23 +10,12 @@
 
 """
 
-import re
 import warnings
 
 import numpy as np
-import regions
-from astropy import coordinates as coords
-from astropy.nddata import bitmask
-from astropy.wcs import WCS
 from cs_util import cfis
 from cs_util.size import T_to_fwhm, sigma_to_fwhm  # noqa: F401  re-exported;
-from joblib import Parallel, delayed
-from tqdm import tqdm
 
-# the previous local T_to_fwhm (T / 1.17741 * 2.355) treated the area
-# T = 2 sigma^2 as if it were sigma; the cs_util version carries the
-# required square root: FWHM = 2.35482 sqrt(T / 2)
-from sp_validation import io
 from sp_validation.grammar import mask_column
 
 #: All mask columns written by ShapePipe v2 (bool, ``True`` = masked), one per
@@ -199,177 +188,16 @@ def classification_galaxy_overlap_ra_dec(
     )
 
 
-def classification_galaxy_base(
-    dd,
-    cut_overlap,
-    gal_mag_bright=20,
-    gal_mag_faint=26,
-    flags_keep=None,
-    n_epoch_min=1,
-    mask_columns=None,
-):
-    """Classification Galaxy Base.
-
-    Return mask corresponding to basic classification for galaxies.
-
-    Parameters
-    ----------
-    mask_columns : list of str, optional
-        ShapePipe mask columns OR'd together to reject masked objects;
-        default is ``DEFAULT_MASK_COLUMNS``
-
-    """
-    # SExtractor flags
-    # Keep some flags if specified
-    if flags_keep:
-        # Check whether flags are powers of 2
-        if not all([bin(flag).count("1") == 1 for flag in flags_keep]):
-            raise ValueError('Flag values in "flags_keep" not powers of 2')
-
-        cut_flags = bitmask.bitfield_to_boolean_mask(
-            dd["FLAGS"],
-            good_mask_value=True,
-            ignore_flags=flags_keep,
-            dtype=bool,
-        )
-    else:
-        cut_flags = bitmask.bitfield_to_boolean_mask(
-            dd["FLAGS"],
-            good_mask_value=True,
-            dtype=bool,
-        )
-
-    cut_common = (
-        cut_overlap
-        & cut_flags
-        & (dd["MAG_AUTO"] <= gal_mag_faint)
-        & (dd["MAG_AUTO"] >= gal_mag_bright)
-        & mask_cut(dd, mask_columns)
-        & (dd["N_EPOCH"] >= n_epoch_min)
-    )
-
-    return cut_common
-
-
-def classification_galaxy_ngmix(
-    dd,
-    cut_common,
-    stats_file=None,
-    verbose=False,
-):
-    """Classification Galaxy Ngmx.
-
-    Return mask corresponding to ngmix classification of galaxies
-    """
+def classification_galaxy_ngmix(dd, cut_common):
+    """Return boolean mask for ngmix-classified galaxies passing ``cut_common``."""
     # NGMIX_N_EPOCH == 0 marks objects ngmix never fit: ShapePipe's make_cat
     # pre-fills every NGMIX_* column with sentinels (G1/G2 = -10, T/FLUX = 0)
     # and only overwrites them for objects present in the ngmix output, so a
     # never-fit object keeps NGMIX_MCAL_FLAGS == 0 and passes a flag-only cut.
-    # In final_cat_smk-g7.hdf5 this is 18,983 / 1,851,100 objects (1.03%);
-    # admitting them drags mean e1 to -0.096 (std 0.98) from +0.0001 (std
-    # 0.24). The coadd N_EPOCH cut in classification_galaxy_base does not
-    # catch them (18,750 of the 18,983 have N_EPOCH >= 1). Cut on N_EPOCH
-    # explicitly rather than relying on the -10 sentinel comparison below,
-    # which is an exact float equality against a value ShapePipe may change.
-    m_gal_ngmix = (
+    return (
         cut_common
         & (dd["NGMIX_N_EPOCH"] > 0)
         & (dd["NGMIX_MCAL_FLAGS"] == 0)
         & (dd["NGMIX_G1_PSF_ORIG_NOSHEAR"] != -10)
         & (dd["NGMIX_MCAL_TYPES_FAIL"] == 0)
     )
-
-    n_gal_ngmix = len(np.where(m_gal_ngmix)[0])
-    n_tot = len(dd)
-
-    if stats_file:
-        io.print_ratio(
-            "ngmix: Objects selected as galaxies",
-            n_gal_ngmix,
-            n_tot,
-            stats_file,
-            verbose=verbose,
-        )
-
-    return m_gal_ngmix
-
-
-def mask_overlap(ra, dec, tile_id_in, region_file_path, n_jobs=-1):
-    """Mask Overlap.
-
-    ...
-
-    """
-
-    def get_tile_wcs_new(xxx, yyy):
-        """Get tile WCS.
-
-        Create an astropy.wcs.WCS object from the name of the tile.
-
-        Parameters
-        ----------
-        xxx : int
-            First 3 numbers in the tile name.
-        yyy : int
-            Last 3 numbers in the tile name.
-
-        Returns
-        -------
-        astropy.wcs.WCS
-            WCS for the tile.
-
-        """
-        ra, dec = cfis.get_tile_coord_from_nixy(xxx, yyy)
-
-        w = WCS(naxis=2)
-        w.wcs.crval = np.array([ra.deg, dec.deg])
-        w.wcs.crpix = np.array([5000, 5000])
-        w.wcs.cd = np.array([[0.187 / 3600, 0], [0, 0.187 / 3600]])
-        w.wcs.ctype = ["RA---TAN", "DEC--TAN"]
-        w.wcs.cunit = ["deg", "deg"]
-        w._naxis = [10000, 10000]
-
-        return w
-
-    def get_tile_wcs(xxx, yyy):
-        dec = float(yyy) / 2 - 90
-        ra = float(xxx) / 2 / np.cos(np.deg2rad(dec))
-
-        new_wcs = WCS(naxis=2)
-        new_wcs.wcs.ctype = ["RA---TAN", "DEC--TAN"]
-        new_wcs.wcs.cunit = ["deg     ", "deg     "]
-        new_wcs.wcs.crpix = [5.000000000000e03, 5.000000000000e03]
-        new_wcs.wcs.crval = [ra, dec]
-        new_wcs.wcs.cd = [[-5.160234650248e-05, 0.0], [0.0, 5.160234650248e-05]]
-
-        return new_wcs
-
-    def runner(r, all_tiles_id, all_tiles_ra, all_tiles_dec):
-        xxx, yyy = re.findall(r"\d+", re.split(r"\s", r.meta["text"])[1])
-        idx = np.where(all_tiles_id == float(xxx) + float(yyy) / 1000)
-        tile_points = coords.SkyCoord(
-            all_tiles_ra[idx],
-            all_tiles_dec[idx],
-            unit="deg",
-        )
-        m_cont = r.contains(tile_points, get_tile_wcs(xxx, yyy))
-        m_not_cont = np.invert(m_cont)
-
-        return m_not_cont, idx
-
-    tile_id = np.copy(tile_id_in)
-    tile_ra = np.copy(ra)
-    tile_dec = np.copy(dec)
-
-    all_regions = regions.Regions.read(region_file_path)
-
-    res = Parallel(n_jobs=n_jobs, backend="loky")(
-        delayed(runner)(r, tile_id, tile_ra, tile_dec)
-        for r in tqdm(all_regions, total=len(all_regions))
-    )
-
-    m_over = np.ones(len(tile_id), dtype=bool)
-    for m_not_cont, idx in res:
-        m_over[idx] = m_not_cont
-
-    return m_over

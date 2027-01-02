@@ -11,7 +11,6 @@ columns a catalogue lacks read from the config's sky ``maps``.
 
 """
 
-import importlib.util
 from pathlib import Path
 
 import healpy as hp
@@ -79,8 +78,6 @@ def test_ignore_bits_and_config_mask(dtype):
     }
     masks, _ = get_masks_from_config(config, {"FLAGS": flags})
     npt.assert_array_equal(masks[0]._mask, expected)
-    masks[0].create_descr()
-    assert masks[0]._descr == "(FLAGS & ~16) <= 2"
 
 
 def test_ignore_bits_rejects_float():
@@ -161,10 +158,6 @@ def test_covered_2bands_pairs_each_bit_with_its_own_band():
     # row 3: neither band covered                        -> drop
     # row 4: both covered but neither measured           -> drop
     npt.assert_array_equal(my_mask._mask, [True, False, True, False, False])
-    my_mask.create_descr()
-    assert my_mask._descr == (
-        "mag_z!=-99 and MASK_256_z=False, or mag_z2!=-99 and MASK_2048_z2=False"
-    )
 
 
 def test_covered_2bands_requires_its_columns():
@@ -176,15 +169,6 @@ def test_covered_2bands_requires_its_columns():
             value=-99,
             col_name2="MASK_2048_z2",
         )
-
-
-def test_not_equal_2bands_descr_names_both_columns():
-    my_mask = Mask(
-        "mag_z", "zband", kind="not_equal_2bands", value=-99, col_name2="mag_z2"
-    )
-    my_mask.create_descr()
-
-    assert my_mask._descr == "!=-99 in mag_z or mag_z2"
 
 
 def test_dat_ext_cut_list_is_refused_not_dropped():
@@ -200,19 +184,6 @@ def test_dat_ext_cut_list_is_refused_not_dropped():
     assert catalogue_cuts(config) == config["dat"]
     masks, _ = get_masks_from_config(config, dat)
     assert len(masks) == 1
-
-
-def test_masking_script_refuses_dat_ext():
-    spec = importlib.util.spec_from_file_location(
-        "masking_script", Path(__file__).resolve().parents[3] / "scripts/masking.py"
-    )
-    masking = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(masking)
-    config = {"dat": [], "dat_ext": [{"col_name": "8_Manual"}]}
-    dat = np.zeros(3, dtype=[("MASK_8_Manual", "?")])
-    with pytest.raises(ValueError, match="dat_ext"):
-        masking.apply_masks(dat, config, footprint_only=True)
-    assert "IMAFLAGS_ISO" in masking.SPATIAL_CUTS
 
 
 _MANUAL_CUT = {

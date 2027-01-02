@@ -36,26 +36,23 @@ tasks that can be performed by `sp_validation` are:
 ## Repository layout
 
 ```
-src/sp_validation/    library code (incl. glass_mock core)
-cosmo_val/            validation: code + config        (promoted from notebooks/)
-cosmo_inference/      inference: code + config         (cosmosis / cosmocov)
+src/sp_validation/    library code (incl. lightcone mock core)
+cosmo_val/            validation: config + Snakefile
+cosmo_inference/      inference: CosmoSIS templates + docs
 workflow/             ALL analysis — modular Snakemake, multi-person → results/
-papers/               final-figure assembly only (PDF, colour, layout), by series
-scripts/              real reduction + runner scripts (catalog builders, masking, glass-mock runners)
-scratch/              per-person — ad hoc work + personal workflows (tracked)
+papers/               per-paper analyses and figure assembly, by series
+scripts/              reduction and runner scripts (assembly, calibration, dashboard, mocks)
 results/              analysis products + diagnostic plots (contents gitignored, dir kept)
-docs/  tests/  config/
+docs/  config/
 ```
 
 The dividing line is the **inputs to a paper figure**. Everything up to that
 point is *analysis* and lives in `workflow/`: generic, reusable, modular
 Snakemake, organized for several people, producing both products and diagnostic
 plots into a single top-level `results/`. The figure itself is *presentation*
-and lives in `papers/<series>/<paper>/`: final-figure assembly only — PDF, colour, layout
-— tied to one paper, and free to never touch Snakemake. `scratch/<person>/` is
-personal and ad hoc, tracked because sharing scratch is useful. `cosmo_val/` and
-`cosmo_inference/` are the side-by-side code+config homes for the validation and
-inference stages.
+and lives in `papers/<series>/<paper>/`: final-figure assembly — PDF, colour, layout
+— tied to one paper, and free to never touch Snakemake. `cosmo_val/` and
+`cosmo_inference/` hold the validation and inference configuration beside each other.
 
 The workflow scales by being modular, not monolithic: Snakemake's `module`
 directive imports the shared rules under each run's own config and an output

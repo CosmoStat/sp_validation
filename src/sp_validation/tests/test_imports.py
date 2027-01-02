@@ -64,12 +64,12 @@ def _package_modules() -> list[str]:
 def _script_paths() -> list[Path]:
     """Every standalone script under ``scripts/`` (excluding ``__init__``)."""
     scripts_dir = _repo_root() / "scripts"
-    return sorted(p for p in scripts_dir.glob("*.py") if p.name != "__init__.py")
+    return sorted(p for p in scripts_dir.rglob("*.py") if p.name != "__init__.py")
 
 
 def _script_param(path: Path):
     """Parametrize entry for a script with a readable test ID."""
-    return pytest.param(path, id=path.name)
+    return pytest.param(path, id=str(path.relative_to(_repo_root())))
 
 
 def _first_party_import_targets(path: Path) -> set[str]:

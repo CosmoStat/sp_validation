@@ -1,4 +1,4 @@
-"""PSF-leakage helpers of the cosmology validation: alpha, xi_psf_sys, summaries.
+"""PSF-leakage helpers of the cosmology validation: alpha, summaries, object-wise fits.
 
 Synthetic inputs only. The object-wise smoke test runs the real
 shear_psf_leakage regression on a toy catalogue and therefore needs the
@@ -16,54 +16,6 @@ from sp_validation.cosmo_val.psf_systematics import PSFSystematicsMixin
 mixin = PSFSystematicsMixin()
 
 N_THETA = 5
-RHO = np.full(N_THETA, 2.0)
-TINY = np.diag(np.full(N_THETA, 1e-16))
-
-
-def _xi_sys(tau_a, tau_b, sig_a, sig_b, same_bin, seed=0, n_samples=40_000):
-    return mixin._compute_scale_dependent_xi_psf_sys(
-        RHO,
-        tau_a,
-        tau_b,
-        TINY,
-        np.diag(np.full(N_THETA, sig_a**2)),
-        np.diag(np.full(N_THETA, sig_b**2)),
-        n_samples=n_samples,
-        same_bin=same_bin,
-        seed=seed,
-    )
-
-
-def test_xi_sys_central_value():
-    tau_a = np.linspace(1.0, 2.0, N_THETA)
-    tau_b = np.linspace(0.5, 3.0, N_THETA)
-    xi, _ = _xi_sys(tau_a, tau_b, 0.01, 0.02, same_bin=False)
-    np.testing.assert_allclose(xi, tau_a * tau_b / RHO)
-
-
-def test_xi_sys_auto_pair_reuses_tau_draw():
-    mu, sig = 1.0, 0.01
-    tau = np.full(N_THETA, mu)
-    _, err = _xi_sys(tau, tau, sig, sig, same_bin=True)
-    np.testing.assert_allclose(err, 2 * mu * sig / RHO, rtol=0.03)
-
-
-def test_xi_sys_cross_pair_uses_both_variances():
-    mu_a, mu_b, sig_a, sig_b = 1.0, 3.0, 0.01, 0.03
-    _, err = _xi_sys(
-        np.full(N_THETA, mu_a), np.full(N_THETA, mu_b), sig_a, sig_b, same_bin=False
-    )
-    expected = np.sqrt(mu_b**2 * sig_a**2 + mu_a**2 * sig_b**2) / RHO
-    np.testing.assert_allclose(err, expected, rtol=0.03)
-
-
-def test_xi_sys_errors_reproducible():
-    tau = np.full(N_THETA, 1.0)
-    _, err_1 = _xi_sys(tau, tau, 0.1, 0.1, same_bin=False, seed=7)
-    _, err_2 = _xi_sys(tau, tau, 0.1, 0.1, same_bin=False, seed=7)
-    _, err_3 = _xi_sys(tau, tau, 0.1, 0.1, same_bin=False, seed=8)
-    np.testing.assert_array_equal(err_1, err_2)
-    assert not np.array_equal(err_1, err_3)
 
 
 def _handlers(rho, tau, var_rho, var_tau):
@@ -163,19 +115,13 @@ def _objectwise_config(tmp_path, n_gal=3000, seed=11):
     }
 
 
-def test_objectwise_leakage_and_plot_smoke(tmp_path, monkeypatch):
-    """Object-wise fit per bin and the comparison plot, alpha(theta) stubbed.
+def test_objectwise_leakage_and_summaries_smoke(tmp_path, monkeypatch):
+    """Object-wise fit per bin and alpha(theta) summaries, alpha(theta) stubbed.
 
     The rho/tau products are replaced by a synthetic alpha(theta), so this
-    covers the object-wise regression, the per-bin storage and the plot, not
-    the rho/tau loading.
+    covers the object-wise regression and per-bin storage, not rho/tau loading.
     """
     pytest.importorskip("shear_psf_leakage")
-    import matplotlib
-
-    matplotlib.use("Agg")
-    # TeX text rendering dominates the run time of the ~20 diagnostic figures
-    monkeypatch.setitem(matplotlib.rcParams, "text.usetex", False)
     from sp_validation.cosmo_val import CosmologyValidation
 
     version, params = _objectwise_config(tmp_path)
@@ -192,18 +138,18 @@ def test_objectwise_leakage_and_plot_smoke(tmp_path, monkeypatch):
         ),
     )
 
-    cv.plot_objectwise_leakage()
+    cv.calculate_objectwise_leakage()
+    cv.calculate_alpha_leakage_summaries()
     coeff = cv.leakage_coeff[version]["tomo_bin_all"]
     assert {"a11", "a22", "aii_mean", "alpha_mean", "alpha_1", "alpha_0"} <= set(coeff)
     assert coeff["alpha_0"].nominal_value == pytest.approx(0.01)
-    assert (tmp_path / "output" / "leakage_coefficients.png").exists()
 
-    cv.plot_objectwise_leakage(tomography=True)
+    cv.calculate_objectwise_leakage(tomography=True)
+    cv.calculate_alpha_leakage_summaries(tomography=True)
     for tomo_bin_id, expected in ((1, 0.05), (2, 0.15)):
         bin_coeff = cv.leakage_coeff[version][f"tomo_bin_{tomo_bin_id}"]
         assert bin_coeff["aii_mean"].nominal_value == pytest.approx(expected, abs=0.03)
         assert "alpha_mean" in bin_coeff
-    assert (tmp_path / "output" / "leakage_coefficients_tomo.png").exists()
 
 
 def test_leakage_object_reads_the_selected_rows(tmp_path):
@@ -356,171 +302,3 @@ def test_set_params_leakage_scale_uses_version_redshift_path(tmp_path):
     del cv.cc["nz"]
     with pytest.raises(KeyError, match="neither shear.redshift_path nor global nz"):
         cv.set_params_leakage_scale("v_legacy")
-
-
-def test_calculate_scale_dependent_leakage_materializes_tomo_nontomo_nz(tmp_path):
-    """Tomographic versions write their own summed 2-column n(z) before do_xi_sys."""
-    from contextlib import nullcontext
-
-    z = np.array([0.1, 0.5, 1.0])
-    nz_sum = np.array([0.2, 0.5, 0.3])
-    out_dir = tmp_path / "out"
-    expected_path = out_dir / "leakage_v_tomo" / "dndz_v_tomo_nontomo.txt"
-    seen_during_xi_sys = {}
-
-    class _FakeLeakage:
-        def __init__(self):
-            self._params = {"dndz_path": str(expected_path)}
-
-        def temporarily_read_data(self, **_):
-            return nullcontext()
-
-        def compute_corr_gp_pp_alpha(self, output_base_path):
-            pass
-
-        def do_alpha(self, fast=True):
-            pass
-
-        def do_xi_sys(self):
-            data = np.loadtxt(self._params["dndz_path"])
-            seen_during_xi_sys["data"] = data
-
-    class _CV(PSFSystematicsMixin):
-        versions = ["v_tomo"]
-        cc = {
-            "paths": {"output": str(out_dir)},
-            "v_tomo": {"shear": {"tomo_bin_col": "TOM_BIN_ID"}},
-        }
-        results = {"v_tomo": _FakeLeakage()}
-
-        def _output_path(self, *parts):
-            return str(out_dir.joinpath(*parts))
-
-        def get_redshift(self, ver):
-            return z, nz_sum
-
-        def print_start(self, *args):
-            pass
-
-        print_done = print_magenta = print_green = print_start
-
-    _CV().calculate_scale_dependent_leakage()
-    assert expected_path.exists()
-    np.testing.assert_allclose(seen_during_xi_sys["data"][:, 0], z)
-    np.testing.assert_allclose(seen_during_xi_sys["data"][:, 1], nz_sum)
-
-
-@pytest.mark.parametrize("case", ["dndz_path", "redshift_path", "global_nz", "tomo"])
-def test_calculate_scale_dependent_leakage_xi_theo_reuses_dndz_choice(
-    tmp_path, monkeypatch, case
-):
-    """The xi_theo branch honours shear.dndz_path, shear.redshift_path, and global nz.dndz.path."""
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-
-    from sp_validation import theory
-
-    z = np.array([0.1, 0.5, 1.0])
-    nz_1 = np.array([0.2, 0.5, 0.3])
-    nz_2 = np.array([0.1, 0.3, 0.1])
-    theta = np.array([2.0, 10.0, 50.0])
-
-    nz_file = tmp_path / "nz_SP_A.txt"
-    if case == "tomo":
-        np.savetxt(nz_file, np.column_stack([z, nz_1, nz_2]), header="z bin1 bin2")
-        expected_nz = nz_1 + nz_2
-    else:
-        np.savetxt(nz_file, np.column_stack([z, nz_1]), header="z dn_dz")
-        expected_nz = nz_1
-
-    out_dir = tmp_path / "out"
-    base_star = {
-        "path": str(tmp_path / "star.fits"),
-        "ra_col": "RA",
-        "dec_col": "Dec",
-        "e1_col": "e1",
-        "e2_col": "e2",
-    }
-    base_shear = {
-        "path": str(tmp_path / "shear.fits"),
-        "e1_col": "e1",
-        "e2_col": "e2",
-        "w_col": "w",
-    }
-    if case == "dndz_path":
-        shear_cfg = {**base_shear, "dndz_path": str(nz_file)}
-        global_nz = {}
-    elif case == "redshift_path":
-        shear_cfg = {**base_shear, "redshift_path": str(nz_file)}
-        global_nz = {}
-    elif case == "tomo":
-        shear_cfg = {
-            **base_shear,
-            "redshift_path": str(nz_file),
-            "tomo_bin_col": "TOM_BIN_ID",
-        }
-        global_nz = {}
-    else:
-        shear_cfg = dict(base_shear)
-        global_nz = {"nz": {"dndz": {"path": str(tmp_path / "nz_{pipeline}_A.txt")}}}
-
-    seen = {}
-
-    def fake_xi_pm(cosmo, z_arg, dndz_arg, theta_arg):
-        seen["z"] = np.asarray(z_arg)
-        seen["dndz"] = np.asarray(dndz_arg)
-        seen["theta"] = np.asarray(theta_arg)
-        return np.full_like(theta_arg, 1e-5), np.full_like(theta_arg, 5e-6)
-
-    monkeypatch.setattr(theory, "xi_pm", fake_xi_pm)
-
-    class _FakeLeakage:
-        def __init__(self, params):
-            self._params = params
-            self.r_corr_gp = SimpleNamespace(meanr=theta)
-
-        def temporarily_read_data(self, **_):
-            return nullcontext()
-
-        def compute_corr_gp_pp_alpha(self, output_base_path):
-            pass
-
-        def do_alpha(self, fast=True):
-            pass
-
-        def do_xi_sys(self, xi_theo=None):
-            seen["xi_theo"] = xi_theo
-
-    class _CV(PSFSystematicsMixin):
-        versions = ["ver"]
-        theta_min = 1.0
-        theta_max = 250.0
-        nbins = 20
-        cc = {
-            "paths": {"output": str(out_dir)},
-            **global_nz,
-            "ver": {"pipeline": "SP", "shear": shear_cfg, "star": base_star},
-        }
-
-        def _output_path(self, *parts):
-            return str(out_dir.joinpath(*parts))
-
-        def get_redshift(self, ver):
-            data = np.loadtxt(self.cc[ver]["shear"]["redshift_path"])
-            return data[:, 0], np.sum(data[:, 1:], axis=1)
-
-        def print_start(self, *args):
-            pass
-
-        print_done = print_magenta = print_green = print_start
-
-    cv = _CV()
-    cv.results = {"ver": _FakeLeakage(cv.set_params_leakage_scale("ver"))}
-    cv.calculate_scale_dependent_leakage()
-
-    np.testing.assert_allclose(seen["z"], z)
-    np.testing.assert_allclose(seen["dndz"], expected_nz)
-    np.testing.assert_allclose(seen["theta"], theta)
-    assert seen["xi_theo"] is not None
-    if case == "tomo":
-        assert not (out_dir / "leakage_ver" / "dndz_ver_nontomo.txt").exists()

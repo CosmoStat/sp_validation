@@ -7,7 +7,7 @@ os.environ["LD_LIBRARY_PATH"] = ""
 os.environ["CONDA_PREFIX"] = "/home/guerrini/.conda/envs/sp_validation_3.11"
 
 
-sys.path.append("/home/guerrini/sp_validation/cosmo_inference/scripts/")
+sys.path.append("/home/guerrini/sp_validation/papers/non_tomographic/")
 
 import IPython
 

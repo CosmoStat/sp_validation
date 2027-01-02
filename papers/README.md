@@ -19,7 +19,6 @@ What does *not* belong here:
   `workflow/`; a paper imports and composes them.
 - **Decisions no one paper owns** (fiducial cosmology, blinding) and the
   universes are in the top-level `astra.yaml`.
-- **Exploratory or one-off work** lives in `scratch/<you>/`.
 
 The `non_tomographic/` papers predate this layout: they hold figure scripts
 and, for `bmodes/`, a Snakemake workflow of its own.

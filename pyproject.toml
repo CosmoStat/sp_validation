@@ -242,9 +242,9 @@ ignore = [
 "workflow/scripts/*" = ["E402"]
 "papers/*/*/scripts/*" = ["E402", "F403", "F405"]
 "papers/*/*/*.py" = ["E402", "F403", "F405"]  # per-paper analysis scripts live at this level too
+"papers/non_tomographic/chain_postprocessing.py" = ["E402"]
 "scripts/*" = ["E402", "F403", "F405"]
-"scratch/*" = ["E402", "F403", "F405"]
-"cosmo_inference/**" = ["E402"]  # notebooks + scripts do sys.path + mpl-backend setup before imports (covers .ipynb cells, not just .py)
+"cosmo_inference/**" = ["E402"]  # templates and config scripts may configure sys.path/mpl before imports
 
 
 [tool.lightcone]

@@ -53,45 +53,6 @@ def xi_pairs_to_sacc(nz, metadata, pairs, *, grid, variances=None, covariance=No
     return s
 
 
-def xi_to_sacc(
-    nz,
-    metadata,
-    theta,
-    xip,
-    xim,
-    *,
-    grid,
-    theta_nom=None,
-    npairs=None,
-    weight=None,
-    variances=None,
-    covariance=None,
-):
-    """One ξ± part (``bins=(0, 0)``) on a named angular grid.
-
-    The single-pair form of :func:`xi_pairs_to_sacc`. The grid's covariance
-    comes in one of two shapes: ``covariance``, the dense ``[ξ+; ξ−]``-ordered
-    block (a jackknife estimate), or ``variances``, the concatenated
-    ``[varxip; varxim]`` diagonal. At most one may be given.
-    """
-    xi = {
-        "theta": theta,
-        "xip": xip,
-        "xim": xim,
-        "theta_nom": theta_nom,
-        "npairs": npairs,
-        "weight": weight,
-    }
-    return xi_pairs_to_sacc(
-        nz,
-        metadata,
-        [((0, 0), xi)],
-        grid=grid,
-        variances=variances,
-        covariance=covariance,
-    )
-
-
 def onecov_xi_covariance(s, cov):
     """OneCovariance's real-space ξ± matrix ``cov`` in the insertion order of ``s``.
 

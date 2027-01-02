@@ -77,12 +77,15 @@ def test_cosmo_val_routes_camb_extra_params_to_camb_backend(monkeypatch):
 
 def test_assemble_analysis_sacc_rejects_mismatched_tracers_and_metadata():
     theta = np.geomspace(1.0, 100.0, 4)
-    xi = sw.xi_to_sacc(
+    xi = sw.xi_pairs_to_sacc(
         {0: _nz(0)},
         {"catalogue_version": "A", "npatch": 1},
-        theta,
-        np.ones(4) * 1e-5,
-        np.ones(4) * 1e-6,
+        [
+            (
+                (0, 0),
+                {"theta": theta, "xip": np.ones(4) * 1e-5, "xim": np.ones(4) * 1e-6},
+            )
+        ],
         grid="reporting",
         covariance=np.eye(8),
     )
@@ -134,12 +137,15 @@ def test_assemble_analysis_sacc_rejects_mismatched_tracers_and_metadata():
         rho,
         [(0, tau)],
     )
-    xi_with_ver = sw.xi_to_sacc(
+    xi_with_ver = sw.xi_pairs_to_sacc(
         {0: _nz(0)},
         {"catalogue_version": "A", "npatch": 1, "sp_validation_version": "1.0"},
-        theta,
-        np.ones(4) * 1e-5,
-        np.ones(4) * 1e-6,
+        [
+            (
+                (0, 0),
+                {"theta": theta, "xip": np.ones(4) * 1e-5, "xim": np.ones(4) * 1e-6},
+            )
+        ],
         grid="reporting",
         covariance=np.eye(8),
     )

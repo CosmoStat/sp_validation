@@ -10,12 +10,12 @@ import numpy as np
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
-SCRIPTS_DIR = REPO_ROOT / "cosmo_inference" / "scripts"
+NON_TOMO_DIR = REPO_ROOT / "papers" / "non_tomographic"
 TEMPLATES_DIR = REPO_ROOT / "cosmo_inference" / "cosmosis_config" / "templates"
 
 
-def _load_script(name):
-    path = SCRIPTS_DIR / name
+def _load_script(relpath):
+    path = NON_TOMO_DIR / relpath
     spec = importlib.util.spec_from_file_location(path.stem, path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
@@ -79,7 +79,7 @@ def test_polychord_getdist_format_writes_negative_log_posterior(tmp_path):
 def test_k_analysis_nla_and_planck18_fixes():
     from cs_util.cosmo import PLANCK18
 
-    source = (SCRIPTS_DIR / "k_analysis.py").read_text()
+    source = (NON_TOMO_DIR / "realspace" / "k_analysis.py").read_text()
     # Must compile cleanly and reference valid PLANCK18 key A_s (not As)
     ast.parse(source)
     assert 'PLANCK18["A_s"]' in source

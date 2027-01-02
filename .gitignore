@@ -195,11 +195,6 @@ papers/non_tomographic/catalog/plots/*.pdf
 # SLURM run logs from cosmo_val validation runs
 cosmo_val/logs/
 
-# Ignore scratch notebooks
-scratch/*/*.ipynb
-scratch/guerrini/work_notebooks
-scratch/guerrini/launch_scripts
-
 # Snakemake run state
 .snakemake/
 

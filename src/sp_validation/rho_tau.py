@@ -803,134 +803,38 @@ def get_samples(
     nwalkers : int, optional
         Number of walkers for the MCMC run (default ``124``).
     """
-    if sampler == "emcee":
-        return get_samples_emcee(
-            psf_fitter,
-            base_rho,
-            base_tau,
-            cov_type=cov_type,
-            apply_debias=apply_debias,
-            nsamples=nsamples,
-            nwalkers=nwalkers,
-        )
-    elif sampler == "lsq":
-        return get_samples_lsq(
-            psf_fitter,
-            base_rho,
-            base_tau,
-            cov_type=cov_type,
-            apply_debias=apply_debias,
-            nsamples=nsamples,
-        )
-    else:
+    if sampler not in ("emcee", "lsq"):
         raise ValueError("Sampler must be either 'emcee' or 'lsq'.")
 
-
-def get_samples_emcee(
-    psf_fitter,
-    base_rho,
-    base_tau,
-    nwalkers=124,
-    nsamples=10000,
-    cov_type="jk",
-    apply_debias=None,
-):
-    """Draw (alpha, beta, eta) samples using ``emcee`` and the tau covariance.
-
-    Parameters
-    ----------
-    psf_fitter : PSFFitter
-        PSF fitter instance managing rho/tau statistics and covariances.
-    base_rho : str
-        Precomputed basename for locating rho statistics/covariance files.
-    base_tau : str
-        Precomputed basename for locating tau statistics/covariance files.
-    nwalkers : int, optional
-        Number of walkers for the MCMC run (default ``124``).
-    nsamples : int, optional
-        Number of samples drawn per walker (default ``10000``).
-    cov_type : str, optional
-        Covariance label (``'jk'``/``'th'``/``'sim'``). Defaults to ``'jk'``.
-    apply_debias : int or None, optional
-        Jackknife patch count applied during debiasing. Disabled when ``None``.
-    """
-    # Load rho and tau stats
     psf_fitter.load_rho_stat(f"rho_stats_{base_rho}.fits")
     psf_fitter.load_tau_stat(f"tau_stats_{base_tau}.fits")
 
-    # Check if the path exists (use base for cache key to account for different TreeCorr configs)
-    base_sample = f"{base_tau}_sampler_emcee_cov_tau_type_{cov_type}"
+    base_sample = f"{base_tau}_sampler_{sampler}_cov_tau_type_{cov_type}"
     sample_file_path = psf_fitter.get_sample_path(base_sample)
     if os.path.exists(sample_file_path):
         print(f"Skipping sampling; {sample_file_path} exists.")
         flat_samples = psf_fitter.load_samples(base_sample)
         mcmc_result, q = psf_fitter.get_mcmc_from_samples(flat_samples)
         print(mcmc_result)
-    # Or run MCMC
-    else:
-        print("MCMC sampling")
-        cov_filename = f"cov_tau_{base_tau}_{cov_type}.npy"
-        psf_fitter.load_covariance(cov_filename, cov_type="tau")
+        return flat_samples, mcmc_result, q
 
-        debias_npatch = apply_debias if (apply_debias is not None) else None
+    psf_fitter.load_covariance(f"cov_tau_{base_tau}_{cov_type}.npy", cov_type="tau")
+    if sampler == "emcee":
+        print("MCMC sampling")
         flat_samples, mcmc_result, q = psf_fitter.run_chain(
             nwalkers=nwalkers,
             nsamples=nsamples,
-            npatch=debias_npatch,
-            apply_debias=debias_npatch is not None,
-            savefig="mcmc_samples_" + base_tau + ".png",
+            npatch=apply_debias,
+            apply_debias=apply_debias is not None,
+            savefig=f"mcmc_samples_{base_tau}.png",
         )
-        psf_fitter.save_samples(flat_samples, base_sample)
-    return flat_samples, mcmc_result, q
-
-
-def get_samples_lsq(
-    psf_fitter,
-    base_rho,
-    base_tau,
-    nsamples=10000,
-    apply_debias=None,
-    cov_type="jk",
-):
-    """Compute least-squares samples of (alpha, beta, eta) using the tau covariance.
-
-    Parameters
-    ----------
-    psf_fitter : PSFFitter
-        PSF fitter instance managing rho/tau statistics and covariances.
-    base_rho : str
-        Precomputed basename for locating rho statistics/covariance files.
-    base_tau : str
-        Precomputed basename for locating tau statistics/covariance files.
-    apply_debias : int or None, optional
-        Jackknife patch count applied during debiasing. Disabled when ``None``.
-    cov_type : str, optional
-        Covariance label (defaults to ``'jk'``).
-    """
-    # Load rho and tau stats
-    psf_fitter.load_rho_stat(f"rho_stats_{base_rho}.fits")
-    psf_fitter.load_tau_stat(f"tau_stats_{base_tau}.fits")
-
-    base_sample = f"{base_tau}_sampler_lsq_cov_tau_type_{cov_type}"
-    # Check if the path exists (use base for cache key to account for different TreeCorr configs)
-    sample_file_path = psf_fitter.get_sample_path(base_sample)
-    if os.path.exists(sample_file_path):
-        print(f"Skipping sampling; {sample_file_path} exists.")
-        flat_samples = psf_fitter.load_samples(base_sample)
-        mcmc_result, q = psf_fitter.get_mcmc_from_samples(flat_samples)
-        print(mcmc_result)
-    # Or run MCMC
     else:
         print("Least square sampling")
-        tau_covariance = f"cov_tau_{base_tau}_{cov_type}.npy"
-        rho_covariance = f"cov_rho_{base_rho}_jk.npy"
-        psf_fitter.load_covariance(tau_covariance, cov_type="tau")
-        psf_fitter.load_covariance(rho_covariance, cov_type="rho")
-        debias_npatch = apply_debias if (apply_debias is not None) else None
+        psf_fitter.load_covariance(f"cov_rho_{base_rho}_jk.npy", cov_type="rho")
         flat_samples, mcmc_result, q = psf_fitter.get_least_squares_params_samples(
-            npatch=debias_npatch,
-            apply_debias=(debias_npatch is not None),
+            npatch=apply_debias,
+            apply_debias=apply_debias is not None,
             n_samples=nsamples,
         )
-        psf_fitter.save_samples(flat_samples, base_sample)
+    psf_fitter.save_samples(flat_samples, base_sample)
     return flat_samples, mcmc_result, q
