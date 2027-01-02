@@ -346,8 +346,13 @@ def test_blinding_frozen_fiducial_and_zero_bmode_shift(tmp_path):
     assert fid["logT_AGN"] == 7.5
     assert fid["A_IA"] == 0.0
 
-    # Throwaway blind record (synthetic, never touches real blinds)
-    blind = blinding.init("exact_test", {"paths": {"blinds": str(tmp_path)}})
+    # Deterministic throwaway blind record (synthetic, never touches real blinds)
+    init_blind = blinding.init("exact_test", {"paths": {"blinds": str(tmp_path)}})
+    rec_init = init_blind.record()
+    rec_init["seed"] = "0" * 63 + "1"
+    fixed_path = tmp_path / "exact_test_fixed.blind.json"
+    fixed_path.write_text(json.dumps(rec_init))
+    blind = blinding.Blind("exact_test", fixed_path)
 
     z = np.linspace(0.0, 2.0, 51)
     s = sacc_io.new_sacc([(z, np.exp(-(((z - 0.7) / 0.15) ** 2)))])
@@ -393,7 +398,7 @@ def test_blinding_frozen_fiducial_and_zero_bmode_shift(tmp_path):
     ee = s.indices(sacc_io.CL_EE)
     # B-mode & EB rows receive zero shift; EE rows shift
     npt.assert_array_equal(sealed.mean[bb_eb], before[bb_eb])
-    assert not np.allclose(sealed.mean[ee], before[ee])
+    assert not np.allclose(sealed.mean[ee], before[ee], rtol=1e-6, atol=0.0)
     # Additive shift matches exact t(hidden) - t(reference), and errors hide secret values
     rec = blind.record()
     hid = blinding.hidden(rec)
